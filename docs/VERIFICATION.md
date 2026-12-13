@@ -2,6 +2,30 @@
 
 Statuses are based on repository inspection and the commands listed below. Browser-only observations remain `NOT TESTED` unless a screenshot is captured in `docs/evidence/`.
 
+## Judge verification by challenge criterion
+
+Each check has a numbered screenshot placeholder in [docs/evidence/](evidence/README.md). Replace placeholders only with observations from the named control or command.
+
+| # | Criterion and check | How to verify | Evidence and tests |
+| ---: | --- | --- | --- |
+| 01 | **1. Live feed, scales, edge cases:** history followed by live ticks and honest gaps | Open the [live demo](https://pulse-chart.onrender.com), watch Feed Health, then use Reliability Lab → Duplicate / Out-of-order | [01-live-feed.png](evidence/01-live-feed.png); `core.test.ts`, `feed.test.ts` |
+| 02 | **1. Live feed:** reconnect and gap backfill | Reliability Lab → Disconnect, then reconnect; use Skip N intervals and observe the gap band disappear after backfill | [02-reconnect-gap.png](evidence/02-reconnect-gap.png); `feed.test.ts`, `core.test.ts` |
+| 03 | **1. Live feed:** timeframe, zoom, pan, and resize | Switch 1m/5m/15m/1h, zoom at the cursor, pan, and resize the chart | [03-scales-timeframe.png](evidence/03-scales-timeframe.png); `interaction.test.ts` |
+| 04 | **2. Public API/integration:** Ask the Chart and Range Insight | Use Ask the Chart and Range Insight → Inspect visible range | [04-ask-range.png](evidence/04-ask-range.png); `ask.test.ts`, `analytics.test.ts` |
+| 05 | **2. Public API:** TypeScript, vanilla, iframe, and multiple instances | Open the examples after `pnpm build:lib` | [05-public-api.png](evidence/05-public-api.png); `examples/typescript.ts`, `examples/vanilla-js.html`, `examples/iframe-embed.html` |
+| 06 | **2. Cleanup:** repeated lifecycle | Reliability Lab → Destroy ×20 → Event log shows resources N → N | [06-destroy-20.png](evidence/06-destroy-20.png); `lifecycle.test.ts` 50-cycle and listener-balance tests |
+| 07 | **3. Architecture/portability:** pure core and RenderModel layers | Read the layer diagram and run the browser-API grep | [07-architecture.png](evidence/07-architecture.png); `ARCHITECTURE.md`, core package metadata |
+| 08 | **3. Architecture:** portable renderer and gestures | Inspect renderer-canvas and normalized gesture/controller modules | [08-portable-renderer.png](evidence/08-portable-renderer.png); `interaction.test.ts` |
+| 09 | **4. Product/UX:** deterministic evidence and range analysis | Ask a supported question, click a match, hover evidence, and inspect a range | [09-evidence-ux.png](evidence/09-evidence-ux.png); `ask.test.ts`, `analytics.test.ts` |
+| 10 | **4. Product/UX:** mobile and theme behavior | Use mobile view/device emulation and switch Dark/light | [10-mobile-theme.png](evidence/10-mobile-theme.png); [input.ts](../packages/chart/src/dom/input.ts) |
+| 11 | **5. Engineering decisions:** trade-offs and fixes | Read the decisions log and code walkthrough | [11-decisions.png](evidence/11-decisions.png); [DECISIONS.md](DECISIONS.md), [CODE-WALKTHROUGH.md](CODE-WALKTHROUGH.md) |
+| 12 | **5. Engineering performance:** visible-only rendering and memory history | Run `pnpm bench` and compare 1k/100k render rows | [12-benchmarks.png](evidence/12-benchmarks.png); [BENCHMARKS.md](BENCHMARKS.md), `core.bench.ts` |
+| 13 | **6. Data hygiene:** no raw series on window/DOM and frozen snapshots | Run lifecycle data-hygiene tests and inspect the DOM | [13-data-hygiene.png](evidence/13-data-hygiene.png); `lifecycle.test.ts` snapshot/window/attribute assertions |
+| 14 | **6. Data hygiene:** server-side secrets and planner limits | Inspect logs/config, confirm only question length is logged, and send a >300-character planner request | [14-server-hygiene.png](evidence/14-server-hygiene.png); `server.ts`, `planner.ts`, `API.md` |
+| 15 | **6. Data hygiene:** allow-listed production/static paths | Run the production curl checks for `/`, `/health`, `/history`, `/examples/`, `/lib/`, `/.env`, `/package.json`, and source paths | [15-single-origin-hygiene.png](evidence/15-single-origin-hygiene.png); `server.ts`, `serve-examples.mjs` |
+
+The detailed implementation cross-reference below preserves the audit statuses and file-level evidence for the original 21 requirements.
+
 | # | Requirement | Status | How a judge verifies it | Evidence | Fix applied |
 | ---: | --- | --- | --- | --- | --- |
 | 1 | History then live updates without flicker or layout jumps | NOT TESTED | Run `pnpm examples`, open the vanilla example, and observe history followed by ticks | [vanilla-live.png](evidence/vanilla-live.png); [server.ts](../apps/feed-server/src/server.ts) | No unmeasured claim; runtime observation remains required |

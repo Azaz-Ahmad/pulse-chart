@@ -20,3 +20,35 @@ Drawing tools, multi-pane layouts, WebGL, and an LLM in the library are intentio
 ## Symbol coverage
 
 Chose 24/7 crypto symbols so the live feed is testable any day; forex works via config but pauses on weekends (shown as "market closed").
+
+## Decisions made during the build
+
+| Context | Options considered | Choice | Trade-off |
+| --- | --- | --- | --- |
+| Ask the Chart needs portable, testable answers. | Deterministic core rules or an LLM inside the library | Deterministic Ask in core; an optional server planner only emits a validated QuerySpec. The LLM cannot invent numbers. A primary and fallback model are used with a rate limit and daily cap. | Some unsupported wording needs a planner round trip, but the library stays predictable and key-free. |
+| Range summaries need measured facts. | Let the planner answer or use chart statistics | Range-level questions use range stats, never the LLM. | The supported vocabulary is narrower, but answers are reproducible and grounded in loaded candles. |
+| History was slow and credit-heavy. | In-memory per-symbol bar store seeded once and fed by live ticks, or per-request upstream history | Memory store, with upstream only for empty stores, reconnect gaps, and older pages. | Symbol switches target roughly 20 ms instead of 1–3 s and use far fewer API credits, at the cost of process-local cache state. |
+| Symbol switching used to cause reconnect churn. | One client WebSocket with subscribe messages or reconnect per symbol | One page-lifetime WebSocket; `setSymbol` sends a subscribe message. | Routing and generation checks are more explicit, but there is one shared client lifecycle to manage. |
+| The demo must be testable on any day. | Forex defaults or 24/7 crypto defaults | Default to BTC/USD, ETH/USD, and SOL/USD. Forex remains configurable and reports “market closed” on weekends. | Crypto is less representative of every market, but the live harness works outside market hours. |
+| Deployment must protect credentials. | Separate static/API services or one public service | Single-origin Render deployment with the Twelve Data key server-side only. | The service is simpler to embed and configure, while one service owns static files, history, and WebSocket traffic. |
+| Fallback data must not contaminate real series. | Merge whichever source responds first or isolate sources | A series never mixes simulated and real data; source changes replace the series or drop mismatched events. | A failed live source can show less data, but prices and labels remain honest. |
+| Analytics must not change while a candle is forming. | Include the latest candle or disclose and exclude it | Closed candles only; the forming candle is excluded and disclosed in answers and the UI. | The newest partial move is not queryable until it closes, preserving deterministic results. |
+
+## What went wrong and how I fixed it
+
+- A stale history cache caused a startup gap; latest pages now refresh and the gap is backfilled.
+- A timeout wrapper called global `fetch`, producing “empty response”; the client now uses the intended request path and reports real errors.
+- A late history response from the previous symbol was accepted after a switch; generation and symbol checks now reject it.
+- An empty gap backfill was treated as a failure; empty means “no gap.”
+- Unsubscribing shared upstream symbols on a client switch disrupted other clients; subscriptions now reflect all watched symbols.
+- The Vite proxy was missing `/ask`; the planner route is proxied in development.
+- LLM specs failed validation; a flat schema, worked examples, and verbatim validator feedback make retries correctable.
+- The LLM over-clarified range questions; range wording is routed to deterministic range stats.
+
+## Rejected / left out
+
+- **Volume and volume indicators:** the feed and core contract do not guarantee reliable volume across all sources, so no misleading indicator was added.
+- **Drawing tools:** they add interaction and persistence surface beyond the evidence-focused scope.
+- **An LLM inside the library:** it would add keys, nondeterminism, and runtime dependencies to a portable core.
+- **Server-side rendering:** the chart is an interactive canvas and RenderModel consumer; SSR would duplicate lifecycle behavior.
+- **Framework UI:** vanilla DOM keeps the adapter small and demonstrates the framework-agnostic API directly.
