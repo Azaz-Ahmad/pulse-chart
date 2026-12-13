@@ -33,7 +33,7 @@ details summary { cursor: pointer; color: #f0c674; font-size: 14px; }
 .ask-controls input { width: 0; min-width: 0; flex: 1; border: 0; outline: 0; background: transparent; padding: 4px 2px; }
 .ask-clear { width: 20px; min-width: 20px; padding: 1px; border: 0; border-radius: 50%; background: transparent; }
 .ask-clear[hidden] { display: none; }
-.ask-examples { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.ask-examples { display: flex; flex-wrap: nowrap; gap: 4px; margin-top: 6px; overflow-x: auto; }
 .ask-examples button { font-size: 11px; padding: 4px 6px; }
 .ask-history { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .ask-history button { font-size: 10px; padding: 3px 5px; color: #9ba9bb; }
@@ -50,6 +50,8 @@ details summary { cursor: pointer; color: #f0c674; font-size: 14px; }
 .ask-pipeline li.skipped { color: #8f9baa; font-style: italic; }
 .ask-pipeline li.complete { color: #70d394; }
 .ask-pipeline-summary { margin: 8px 0; color: #70d394; font-size: 11px; white-space: nowrap; }
+.ask-technical-details { margin-top: 8px; font-size: 11px; }
+.ask-technical-details summary { font-size: 11px; }
 .ask-hero { margin: 10px 0; }
 .ask-hero strong { display: block; color: #f4c95d; font-size: 20px; line-height: 1.25; }
 .ask-number-negative { color: #f17878; }

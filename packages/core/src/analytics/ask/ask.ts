@@ -44,14 +44,18 @@ export function parseAsk(input: string): ParsedAsk {
   const streak = text.match(/^(\d+)\s+(green|red) candles? in a row$/);
   if (streak) { const up = streak[2] === "green"; return answer({ kind: "sequence", first: { type: up ? "up_streak" : "down_streak", min: Number(streak[1]) }, then: { type: up ? "up_streak" : "down_streak", min: 1 }, rankBy: "then_length", limit: 1 }, `${streak[1]} ${streak[2]} candles in a row`, allHistory); }
   if (text === "longest streak" || text === "longest green streak" || text === "longest red streak") { const up = !text.includes("red"); return answer({ kind: "sequence", first: { type: up ? "up_streak" : "down_streak", min: 1 }, then: { type: up ? "up_streak" : "down_streak", min: 1 }, rankBy: "then_length", limit: 1 }, "Longest streak", allHistory); }
-  const candle = text.match(/\b(?:biggest|largest)\s+(green|red)?\s*candle\b/);
-  if (candle) { const metric = candle[1] === "green" ? "up_move" : candle[1] === "red" ? "down_move" : "range"; return answer({ kind: "extreme", metric, order: "max", limit: 1 }, "Largest candle", allHistory); }
-  if (/^(?:biggest|largest)\s+(?:move|range)s?$/.test(text)) return answer({ kind: "extreme", metric: "range", order: "max", limit: 1 }, "Largest move", allHistory);
+  const range = text.match(/^(?:biggest|largest)\s+ranges?$|^(?:high to low|wick)/);
+  if (range) return answer({ kind: "extreme", metric: "range_pct", order: "max", limit: 1 }, "Largest high–low range", allHistory);
+  const top = text.match(/^top(?:\s+(\d+))?\s+(?:(green|red)\s+)?(candles?|moves?|bodies?|ranges?)$/);
+  if (top) { const limit = Math.min(20, Math.max(1, Number(top[1] ?? 5))); const direction = top[2] === "green" ? "up" : top[2] === "red" ? "down" : "any"; const rangeMetric = /range/.test(top[3]!) ? "range_pct" : "body_pct"; return answer({ kind: "extreme", metric: rangeMetric, candle: direction, order: "max", limit }, `Top ${limit} ${rangeMetric === "range_pct" ? "high–low ranges" : "body moves"}`, allHistory); }
+  const candle = text.match(/^(?:biggest|largest)\s+(green|red)?\s*candles?$/);
+  if (candle) { const plural = text.endsWith("s"); const limit = plural ? 5 : 1; const direction = candle[1] === "green" ? "up" : candle[1] === "red" ? "down" : "any"; return answer({ kind: "extreme", metric: "body_pct", candle: direction, order: "max", limit }, plural ? `Top ${limit} body moves` : "Largest body move", allHistory); }
+  if (/^(?:biggest|largest)\s+(?:move|body)s?$/.test(text)) return answer({ kind: "extreme", metric: "body_pct", candle: "any", order: "max", limit: text.endsWith("s") ? 5 : 1 }, text.endsWith("s") ? "Top 5 body moves" : "Largest body move", allHistory);
   return unsupported(input);
 }
 
 function answer(spec: QuerySpec, text: string, allHistory: boolean, assumption?: string): ParsedAnswer { return { kind: "answer", spec, text, ...(assumption ? { assumption } : {}), allHistory }; }
-function unsupported(input: string): ParsedUnsupported { return { kind: "unsupported", text: `I don't know how to answer “${input.trim()}” deterministically.`, suggestions }; }
+function unsupported(input: string): ParsedUnsupported { return { kind: "unsupported", text: `I can only answer questions about the loaded chart. Try one of these:`, suggestions }; }
 
 /** Combines parsed intent with closed-candle evidence for chart.ask(). */
 export function finishAsk(parsed: ParsedAnswer, result?: QueryResult): AskResult {
@@ -84,7 +88,8 @@ export function finishQuery(spec: QuerySpec, query: QueryResult, title = "Query 
   if (query.hint) facts.push({ label: query.hint.label, value: query.hint.value });
   const share = query.counts.closed === 0 ? 0 : Math.round((query.counts.matched / query.counts.closed) * 100);
   const evidence = [...query.matches.map((match) => match.t), ...(query.hint?.time === undefined ? [] : [query.hint.time])];
-  return { kind: "answer", text: `${title}: ${query.counts.matched} of ${query.counts.closed} closed candles (${share}%) in ${scope}. The forming candle was excluded.`, spec, facts, evidence, ...(query.hint?.suggestion ? { suggestions: [query.hint.suggestion] } : {}) };
+  const text = query.counts.matched === 1 ? `${title}: 1 matching closed candle in ${scope}. The forming candle was excluded.` : spec.kind === "extreme" ? `${title}: Top ${query.counts.matched} of ${query.counts.closed} closed candles in ${scope}. The forming candle was excluded.` : `${title}: ${query.counts.matched} of ${query.counts.closed} closed candles (${share}%) in ${scope}. The forming candle was excluded.`;
+  return { kind: "answer", text, spec, facts, evidence, ...(query.hint?.suggestion ? { suggestions: [query.hint.suggestion] } : {}) };
 }
 
 function clock(time: number): string { const date = new Date(time); return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`; }
