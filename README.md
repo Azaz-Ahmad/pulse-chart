@@ -1,6 +1,8 @@
 # Pulse Chart
 
-[![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
+> Built for the Twelve Data hackathon. Challenge brief: [docs/CHALLENGE.md](docs/CHALLENGE.md) (from mnvx/hackathon-frontend).
+
+[![CI](https://github.com/Azaz-Ahmad/pulse-chart/actions/workflows/ci.yml/badge.svg)](https://github.com/Azaz-Ahmad/pulse-chart/actions/workflows/ci.yml)
 
 A lean, portable, framework-agnostic charting library for live candlestick data, honest gaps, and deterministic chart evidence.
 
