@@ -3,7 +3,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import { intervalMs, type Bar, type Interval, type Tick } from "@pulse/core";
 import { readConfig } from "./config.js";
 import { ServerSimulator } from "./simulator.js";
-import { twelveDataInterval, TwelveDataRelay } from "./twelvedata.js";
+import { getTwelveDataRelay, twelveDataInterval, type TwelveDataRelay } from "./twelvedata.js";
 
 interface HistoryCacheEntry { bars?: Bar[]; error?: string; expiresAt: number; }
 
@@ -27,7 +27,7 @@ function cacheResult(key: string, entry: HistoryCacheEntry): void { historyCache
 function cachedHistory(key: string): HistoryCacheEntry | undefined { const entry = historyCache.get(key); if (!entry || entry.expiresAt <= Date.now()) { historyCache.delete(key); return undefined; } return entry; }
 function simulatedHistory(symbol: string, count: number, before: number, interval: Interval): Bar[] { return simulator.history(symbol, count, before, intervalMs(interval)); }
 function switchSymbolToSimulator(symbol: string, reason: string): void { simulatorSymbols.set(symbol, reason); relay?.unsubscribe(symbol); broadcast({ type: "status", state: "stale", source: "sim", reason }, symbol); }
-const relay = config.mode === "twelvedata" ? new TwelveDataRelay(config, (symbol, tick) => broadcastTick(symbol, tick), (state, reason) => { for (const symbol of config.symbols) if (sourceFor(symbol) === "twelvedata") broadcast({ type: "status", state, source: "twelvedata", reason }, symbol); }) : null;
+const relay: TwelveDataRelay | null = config.mode === "twelvedata" ? getTwelveDataRelay(config, (symbol, tick) => broadcastTick(symbol, tick), (state, reason) => { for (const symbol of config.symbols) if (sourceFor(symbol) === "twelvedata") broadcast({ type: "status", state, source: "twelvedata", reason }, symbol); }) : null;
 
 async function twelveDataHistory(symbol: string, count: number, interval: Interval): Promise<Bar[]> {
   const endpoint = new URL("https://api.twelvedata.com/time_series");
@@ -70,3 +70,7 @@ sockets.on("connection", (client) => { clients.set(client, { symbol: "" }); clie
 setInterval(() => { for (const symbol of config.symbols) if (sourceFor(symbol) === "sim") broadcastTick(symbol, simulator.tick(symbol)); }, 1_000);
 setInterval(() => broadcast({ type: "heartbeat", t: Date.now() }), 5_000);
 server.listen(config.port, () => { console.log(config.mode === "twelvedata" ? "feed source: twelvedata" : `feed source: sim (reason: ${config.sourceReason})`); console.log(`feed-server listening on ${config.port} (${config.mode})`); });
+const shutdown = (): void => { relay?.close(); server.close(() => process.exit(0)); };
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);
+process.on("exit", () => relay?.close());
