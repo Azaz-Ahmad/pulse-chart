@@ -12,7 +12,6 @@ const askButton = document.querySelector<HTMLButtonElement>("#ask-button")!;
 const askClearButton = document.querySelector<HTMLButtonElement>("#ask-clear")!;
 const askExamples = document.querySelector<HTMLElement>("#ask-examples")!;
 const askHelp = document.querySelector<HTMLParagraphElement>("#ask-help")!;
-const askSpec = document.querySelector<HTMLElement>("#ask-spec")!;
 const askResults = document.querySelector<HTMLElement>("#ask-results")!;
 const rangeButton = document.querySelector<HTMLButtonElement>("#range-button")!;
 const rangeInsight = document.querySelector<HTMLElement>("#range-insight")!;
@@ -119,13 +118,15 @@ function updateStats(value?: unknown): void {
   checkLabAction();
 }
 
-function renderAskAnswer(result: Extract<AskResult, { kind: "answer" }>, origin: string): void {
+function renderAskAnswer(result: Extract<AskResult, { kind: "answer" }>, origin: string, question: string): void {
   askHelp.textContent = result.text;
   const facts = document.createElement("ul");
   for (const fact of result.facts) { const item = document.createElement("li"); item.textContent = `${fact.label}: ${fact.value}`; facts.append(item); }
-  const details = document.createElement("details"); const summary = document.createElement("summary"); summary.textContent = "How I answered"; const source = document.createElement("p"); source.textContent = origin; const specBox = document.createElement("div"); specBox.className = "spec-box"; const spec = document.createElement("pre"); spec.textContent = JSON.stringify(result.spec, null, 2); const copy = document.createElement("button"); copy.className = "copy-spec"; copy.textContent = "Copy"; copy.onclick = () => { void copySpec(spec.textContent ?? "", copy); }; specBox.append(copy, spec); details.append(summary, source, specBox);
+  const summaryRow = document.createElement("div"); summaryRow.className = "ask-spec-summary";
+  const summary = document.createElement("button"); summary.className = "ask-spec-summary-text"; summary.textContent = summarizeSpec(result.spec); summary.onclick = () => openSpecModal(result.spec, origin, question, summary);
+  const view = document.createElement("button"); view.className = "ask-spec-view"; view.textContent = "View spec ↗"; view.onclick = () => openSpecModal(result.spec, origin, question, view); summaryRow.append(summary, view);
   const evidence = document.createElement("div"); evidence.textContent = `${result.evidence.length} evidence marker${result.evidence.length === 1 ? "" : "s"}`;
-  const badge = document.createElement("span"); badge.className = "ask-origin-badge"; badge.textContent = origin; askResults.replaceChildren(badge, facts, details, evidence); if (result.suggestions?.length) appendSuggestions(result.suggestions); askSpec.textContent = "";
+  const badge = document.createElement("span"); badge.className = "ask-origin-badge"; badge.textContent = origin; askResults.replaceChildren(badge, facts, summaryRow, evidence); if (result.suggestions?.length) appendSuggestions(result.suggestions);
 }
 
 function renderAskClarification(result: Extract<AskResult, { kind: "clarify" }>, origin: string): void {
@@ -140,13 +141,52 @@ function renderSuggestions(suggestions: string[]): void {
 }
 
 function appendSuggestions(suggestions: string[]): void { const uniqueSuggestions = [...new Set(suggestions)].filter((suggestion) => !askExamplePhrases.includes(suggestion)); if (uniqueSuggestions.length === 0) return; const chips = document.createElement("div"); chips.className = "result-chips ask-suggestions"; for (const suggestion of uniqueSuggestions) { const chip = document.createElement("button"); chip.textContent = suggestion; chip.title = `Ask: ${suggestion}`; chip.onclick = () => { askInput.value = suggestion; void runAsk(); }; chips.append(chip); } askResults.append(chips); }
+function summarizeSpec(spec: QuerySpec): string {
+  if (spec.kind === "filter") { const condition = spec.conditions[0]; if (condition) { const reference = typeof condition.ref === "object" ? `${condition.ref.indicator.toUpperCase()}(${condition.ref.period})` : String(condition.ref); return `filter · ${condition.field} ${condition.op} ${reference}`; } return "filter"; }
+  if (spec.kind === "extreme") return `extreme · ${spec.order} ${spec.metric} (#${spec.limit})`;
+  if (spec.kind === "sequence") return `sequence · ${spec.first.type} → ${spec.then.type}`;
+  return "latest · close";
+}
 async function copySpec(value: string, button: HTMLButtonElement): Promise<void> { try { if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(value); else copyWithSelection(value); } catch { copyWithSelection(value); } button.textContent = "Copied ✓"; window.setTimeout(() => { button.textContent = "Copy"; }, 1_500); }
 function copyWithSelection(value: string): void { const textarea = document.createElement("textarea"); textarea.value = value; textarea.style.position = "fixed"; textarea.style.opacity = "0"; document.body.append(textarea); textarea.select(); document.execCommand("copy"); textarea.remove(); }
+
+function highlightJson(value: string): string {
+  const escaped = value.replace(/[&<>]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[character] ?? character));
+  return escaped.replace(/("(?:\\u[a-fA-F0-9]{4}|\\[^u]|[^\\"])*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g, (match, quoted: string | undefined, colon: string | undefined) => {
+    if (quoted) return colon ? `<span class="spec-key">${quoted}</span>${colon}` : `<span class="spec-string">${quoted}</span>`;
+    if (/^(true|false|null)$/.test(match)) return `<span class="spec-literal">${match}</span>`;
+    return `<span class="spec-number">${match}</span>`;
+  });
+}
+
+function openSpecModal(spec: QuerySpec, origin: string, question: string, trigger: HTMLElement): void {
+  const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : trigger;
+  const backdrop = document.createElement("div"); backdrop.className = "spec-modal-backdrop"; backdrop.setAttribute("role", "presentation");
+  const dialog = document.createElement("section"); dialog.className = "spec-modal-dialog"; dialog.setAttribute("role", "dialog"); dialog.setAttribute("aria-modal", "true"); dialog.setAttribute("aria-labelledby", "spec-modal-title");
+  const title = document.createElement("h2"); title.id = "spec-modal-title"; title.textContent = "How I answered";
+  const close = document.createElement("button"); close.type = "button"; close.className = "spec-modal-close"; close.textContent = "Close";
+  const header = document.createElement("header"); header.className = "spec-modal-header"; header.append(title, close);
+  const badge = document.createElement("span"); badge.className = "ask-origin-badge"; badge.textContent = origin;
+  const original = document.createElement("p"); original.className = "spec-modal-question"; original.textContent = `Question: ${question}`;
+  const assumption = spec.assumption ? Object.assign(document.createElement("p"), { className: "spec-modal-assumption", textContent: `Assumption: ${spec.assumption}` }) : null;
+  const code = document.createElement("pre"); code.className = "spec-modal-json"; code.innerHTML = highlightJson(JSON.stringify(spec, null, 2));
+  const copy = document.createElement("button"); copy.type = "button"; copy.textContent = "Copy"; copy.onclick = () => { void copySpec(JSON.stringify(spec, null, 2), copy); };
+  const open = document.createElement("button"); open.type = "button"; open.textContent = "Open in new tab"; open.onclick = () => { const url = URL.createObjectURL(new Blob([JSON.stringify(spec, null, 2)], { type: "application/json" })); window.open(url, "_blank", "noopener,noreferrer"); window.setTimeout(() => URL.revokeObjectURL(url), 60_000); };
+  const run = document.createElement("button"); run.type = "button"; run.textContent = "Run again"; run.onclick = () => { const result = chart.query(spec, { range: "visible", highlight: true }); askHelp.textContent = `Ran again: ${result.counts.matched} matches`; closeModal(); };
+  const actions = document.createElement("footer"); actions.className = "spec-modal-actions"; actions.append(copy, open, run, close.cloneNode(true));
+  const footerClose = actions.lastElementChild as HTMLButtonElement; footerClose.onclick = () => closeModal(); close.onclick = () => closeModal();
+  dialog.append(header, badge, original); if (assumption) dialog.append(assumption); dialog.append(code, actions); backdrop.append(dialog); document.body.append(backdrop);
+  const focusables = () => Array.from(dialog.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'));
+  const onKeydown = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); closeModal(); return; } if (event.key !== "Tab") return; const items = focusables(); if (!items.length) return; const first = items[0]!; const last = items[items.length - 1]!; if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); } else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); } };
+  const closeModal = () => { document.removeEventListener("keydown", onKeydown); backdrop.remove(); previousFocus.focus(); };
+  backdrop.onclick = (event) => { if (event.target === backdrop) closeModal(); };
+  document.addEventListener("keydown", onKeydown); close.focus();
+}
 
 async function runAsk(): Promise<void> {
   const result = chart.ask(askInput.value);
   if (result.kind === "answer") {
-    renderAskAnswer(result, "Rule-based");
+    renderAskAnswer(result, "Rule-based", askInput.value);
     return;
   }
   if (result.kind === "clarify") {
@@ -170,7 +210,7 @@ async function runAsk(): Promise<void> {
     let body: { kind?: string; spec?: QuerySpec; assumption?: string; model?: string; question?: string; options?: Array<{ label: string; spec: QuerySpec }>; reason?: string };
     try { body = JSON.parse(rawBody) as typeof body; } catch { throw new Error(`planner unreachable (HTTP ${response.status})`); }
     const origin = `Planned by LLM · ${body.model ?? "model"} · validated spec`;
-    if (body.kind === "spec" && body.spec) { const query = chart.query(body.spec, { range: "visible", highlight: true, label: "Ask" }); const planned = finishQuery(body.spec, query, "Planned query", "the visible range", body.assumption ?? body.spec.assumption); if (planned.kind === "answer") renderAskAnswer(planned, origin); return; }
+    if (body.kind === "spec" && body.spec) { const query = chart.query(body.spec, { range: "visible", highlight: true }); const planned = finishQuery(body.spec, query, "Planned query", "the visible range", body.assumption ?? body.spec.assumption); if (planned.kind === "answer") renderAskAnswer(planned, origin, askInput.value); return; }
     if (body.kind === "clarify" && body.question && body.options) { renderAskClarification({ kind: "clarify", question: body.question, options: body.options }, origin); return; }
     askHelp.textContent = `${result.text} ${body.reason ?? "The planner did not find a supported plan."}`;
     renderSuggestions(result.suggestions);
@@ -206,7 +246,7 @@ function selectSymbol(nextSymbol: string): void { if (nextSymbol === symbol) ret
 function updateSymbolButtons(): void { for (const [availableSymbol, element] of symbolButtons) { const status = symbolAvailability.get(availableSymbol); const label = status?.reason === "market closed" ? "market closed" : status?.live === false ? "unavailable" : status?.live === true ? "live" : currentStatus.source === "sim" ? "sim" : "pending"; element.textContent = `${availableSymbol} · ${label}`; element.title = status?.reason ?? "Live availability pending"; element.classList.toggle("active", availableSymbol === symbol); } }
 askButton.onclick = () => { void runAsk(); };
 askInput.onkeydown = (event) => { if (event.key === "Enter") runAsk(); };
-askClearButton.onclick = () => { chart.clearQuery(); askHelp.textContent = ""; askSpec.textContent = ""; askResults.replaceChildren(); };
+askClearButton.onclick = () => { chart.clearQuery(); askHelp.textContent = ""; askResults.replaceChildren(); };
 rangeButton.onclick = showRangeInsight;
 for (const phrase of askExamplePhrases) { const example = document.createElement("button"); example.textContent = phrase; example.title = `Run: ${phrase}`; example.onclick = () => { askInput.value = phrase; void runAsk(); }; askExamples.append(example); }
 loadStartedAt.set(symbol, Date.now());

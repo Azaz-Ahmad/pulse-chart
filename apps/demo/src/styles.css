@@ -38,19 +38,31 @@ details summary { cursor: pointer; color: #f0c674; font-size: 14px; }
 .result-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .ask-results { font-size: 12px; }
 .ask-results ul { margin: 6px 0; padding-left: 18px; }
-.ask-results details pre { max-height: 120px; overflow: auto; margin: 6px 0; font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; }
 .ask-results button { font-size: 11px; padding: 4px 6px; }
 .ask-origin-badge { display: inline-block; margin-bottom: 6px; padding: 2px 6px; border: 1px solid #526174; border-radius: 10px; color: #aebbd0; font-size: 11px; }
-.spec-box { position: relative; }
-.spec-box pre { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; overflow-x: hidden; overflow-y: auto; scrollbar-color: #526174 #18212d; }
-.spec-box pre::-webkit-scrollbar { width: 7px; }
-.spec-box pre::-webkit-scrollbar-track { background: #18212d; }
-.spec-box pre::-webkit-scrollbar-thumb { background: #526174; border-radius: 4px; }
-.copy-spec { position: absolute; top: 4px; right: 4px; z-index: 1; }
-[data-theme="light"] .spec-box pre { scrollbar-color: #9aa8b8 #eef2f6; }
-[data-theme="light"] .spec-box pre::-webkit-scrollbar-track { background: #eef2f6; }
-[data-theme="light"] .spec-box pre::-webkit-scrollbar-thumb { background: #9aa8b8; }
+.ask-spec-summary { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
+.ask-spec-summary-text { color: #dce4ef; background: transparent; border-color: transparent; padding-left: 0; }
+.ask-spec-view { color: #8dc7ff; background: transparent; border-color: transparent; }
+.spec-modal-backdrop { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgb(5 9 14 / 72%); }
+.spec-modal-dialog { display: flex; flex-direction: column; width: min(760px, 100%); max-height: min(760px, 100%); padding: 18px; color: #dce4ef; background: #141c27; border: 1px solid #3a4a60; border-radius: 8px; box-shadow: 0 16px 50px rgb(0 0 0 / 35%); }
+.spec-modal-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.spec-modal-header h2 { margin: 0; font-size: 18px; }
+.spec-modal-question, .spec-modal-assumption { margin: 8px 0 0; color: #aebbd0; font-size: 12px; }
+.spec-modal-json { max-height: 420px; margin: 12px 0; padding: 12px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; color: #dce4ef; background: #0d131b; border: 1px solid #26313f; font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; scrollbar-color: #526174 #18212d; }
+.spec-modal-json::-webkit-scrollbar { width: 7px; }
+.spec-modal-json::-webkit-scrollbar-track { background: #18212d; }
+.spec-modal-json::-webkit-scrollbar-thumb { background: #526174; border-radius: 4px; }
+.spec-key { color: #8dc7ff; }
+.spec-string { color: #9ed58b; }
+.spec-number { color: #f0c674; }
+.spec-literal { color: #c69cff; }
+.spec-modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+[data-theme="light"] .spec-modal-dialog { color: #243140; background: #ffffff; border-color: #c7d0dc; }
+[data-theme="light"] .spec-modal-json { color: #243140; background: #f5f7fa; border-color: #d9e0e8; scrollbar-color: #9aa8b8 #eef2f6; }
+[data-theme="light"] .spec-modal-json::-webkit-scrollbar-track { background: #eef2f6; }
+[data-theme="light"] .spec-modal-json::-webkit-scrollbar-thumb { background: #9aa8b8; }
 @media (max-width: 700px) { main { padding: 14px; } .workspace { grid-template-columns: 1fr; } .side-panel { order: 2; } .chart-host { min-height: 380px; } }
+@media (max-width: 600px) { .spec-modal-backdrop { align-items: stretch; padding: 0; } .spec-modal-dialog { width: 100%; max-height: none; height: 100%; border-radius: 0; } .spec-modal-json { flex: 1; max-height: none; } }
 [data-theme="light"] { color: #243140; background: #f5f7fa; }
 [data-theme="light"] button, [data-theme="light"] input { color: #243140; background: #ffffff; border-color: #c7d0dc; }
 [data-theme="light"] .side-panel { background: #ffffff; border-color: #d9e0e8; }
