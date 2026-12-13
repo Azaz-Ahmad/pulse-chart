@@ -110,6 +110,7 @@ export class InteractionController {
   }
 
   private applyKey(key: string, bars: readonly Bar[]): void {
+    if (key === "Escape") { this.state.clearQuery(); this.state.setCrosshair(null); return; }
     if (key === "Home" && bars[0]) this.state.viewport.time.setRightTime(bars[0].time);
     else if (key === "End" || key.toLowerCase() === "l") this.state.goLive();
     else if (key === "+" || key === "=") this.state.viewport.time.zoomAt(this.state.viewport.width / 2, 1.1);

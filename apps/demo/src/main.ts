@@ -9,6 +9,7 @@ const statsTable = document.querySelector<HTMLTableSectionElement>("#stats-table
 const chaosLog = document.querySelector<HTMLOListElement>("#chaos-log")!;
 const askInput = document.querySelector<HTMLInputElement>("#ask-input")!;
 const askButton = document.querySelector<HTMLButtonElement>("#ask-button")!;
+const askClearButton = document.querySelector<HTMLButtonElement>("#ask-clear")!;
 const askExamples = document.querySelector<HTMLElement>("#ask-examples")!;
 const askHelp = document.querySelector<HTMLParagraphElement>("#ask-help")!;
 const askSpec = document.querySelector<HTMLElement>("#ask-spec")!;
@@ -112,7 +113,7 @@ function updateStats(value?: unknown): void {
   const snapshot = chart.getSnapshot(); const range = chart.getVisibleRange();
   const source = currentStatus.source === "twelvedata" ? "Twelve Data" : `Simulated${currentStatus.reason ? ` (${currentStatus.reason})` : ""}`;
   const displayStats = stats ?? latestStats;
-  const rows: Array<[string, string]> = [["Source", source], ["Bars", String(displayStats.bars ?? snapshot.bars.length)], ["Duplicates dropped", String(displayStats.duplicatesDropped)], ["Late fixes", String(displayStats.lateFixes)], ["Stale rejected", String(displayStats.staleRejected)], ["Invalid dropped", String(displayStats.invalidDropped)], ["Obsolete rejected", String(displayStats.obsoleteRejected)], ["Gaps", String(displayStats.gaps)], ["Last update", lastUpdateAt ? `${Math.floor((Date.now() - lastUpdateAt) / 1000)}s ago` : "—"], ["Status", currentStatus.message ?? currentStatus.state], ["Resource count", String(chart.resourceCount())], ["Visible range", snapshot.bars.length ? `${formatLocalTime(range.from)}–${formatLocalTime(range.to)}` : "—"]];
+  const rows: Array<[string, string]> = [["Source", source], ["Bars", String(displayStats.bars ?? snapshot.bars.length)], ["Duplicates dropped", String(displayStats.duplicatesDropped)], ["Late fixes", String(displayStats.lateFixes)], ["Stale rejected", String(displayStats.staleRejected)], ["Invalid dropped", String(displayStats.invalidDropped)], ["Obsolete rejected", String(displayStats.obsoleteRejected)], ["Gaps", String(latestStats.gaps)], ["Last update", lastUpdateAt ? `${Math.floor((Date.now() - lastUpdateAt) / 1000)}s ago` : "—"], ["Status", currentStatus.message ?? currentStatus.state], ["Resource count", String(chart.resourceCount())], ["Visible range", snapshot.bars.length ? `${formatLocalTime(range.from)}–${formatLocalTime(range.to)}` : "—"]];
   statsTable.replaceChildren(...rows.map(([label, result]) => { const row = document.createElement("tr"); const name = document.createElement("td"); const valueCell = document.createElement("td"); name.textContent = label; valueCell.textContent = result; valueCell.className = statTone(label, result); if (label === "Resource count") valueCell.title = "Live listeners, timers and observers. Returns to baseline after Destroy ×20."; row.append(name, valueCell); return row; }));
   checkLabAction();
 }
@@ -129,6 +130,11 @@ function renderAskAnswer(result: Extract<AskResult, { kind: "answer" }>, origin:
 function renderAskClarification(result: Extract<AskResult, { kind: "clarify" }>, origin: string): void {
   askHelp.textContent = `${result.question} (${origin})`;
   askResults.replaceChildren(...result.options.map((option) => { const chip = document.createElement("button"); chip.textContent = option.label; chip.onclick = () => { const query = chart.query(option.spec, { range: "visible", highlight: true, label: option.label }); askHelp.textContent = `${option.label}: ${query.counts.matched} matches`; }; return chip; }));
+}
+
+function renderSuggestions(suggestions: string[]): void {
+  const chips = suggestions.map((suggestion) => { const chip = document.createElement("button"); chip.textContent = suggestion; chip.title = `Ask: ${suggestion}`; chip.onclick = () => { askInput.value = suggestion; void runAsk(); }; return chip; });
+  askResults.replaceChildren(...chips);
 }
 
 async function runAsk(): Promise<void> {
@@ -150,9 +156,11 @@ async function runAsk(): Promise<void> {
     const origin = `Planned by LLM · ${body.model ?? "model"} · validated spec`;
     if (body.kind === "spec" && body.spec) { const query = chart.query(body.spec, { range: "visible", highlight: true, label: "Ask" }); const planned = finishQuery(body.spec, query, "Planned query", "the visible range", body.assumption ?? body.spec.assumption); if (planned.kind === "answer") renderAskAnswer(planned, origin); return; }
     if (body.kind === "clarify" && body.question && body.options) { renderAskClarification({ kind: "clarify", question: body.question, options: body.options }, origin); return; }
-    askHelp.textContent = `${result.text} ${body.reason ?? "The planner did not find a supported plan."} Try: ${result.suggestions.join(", ")}`;
+    askHelp.textContent = `${result.text} ${body.reason ?? "The planner did not find a supported plan."}`;
+    renderSuggestions(result.suggestions);
   } catch (error) {
-    askHelp.textContent = `${result.text} ${error instanceof Error ? error.message : "planner unavailable"} Try: ${result.suggestions.join(", ")}`;
+    askHelp.textContent = `${result.text} ${error instanceof Error ? error.message : "planner unavailable"}`;
+    renderSuggestions(result.suggestions);
   }
 }
 function showRangeInsight(): void { const insight = chart.inspectRange(chart.getVisibleRange()); const verified = document.createElement("div"); verified.textContent = `Verified: change ${insight.stats.changePct.toFixed(2)}%, high ${insight.stats.high.value.toFixed(2)}, low ${insight.stats.low.value.toFixed(2)}, drawdown ${insight.stats.maxDrawdown.value.toFixed(2)}%, up/down ${insight.stats.up}/${insight.stats.down}`; const structure = document.createElement("div"); structure.textContent = `Structure: ${insight.swings.structure}; ${insight.swings.confirmed.length} confirmed swings`; const conflicts = document.createElement("div"); conflicts.textContent = insight.conflicts.length ? `Conflicts: ${insight.conflicts.map((conflict) => `${conflict.kind} (${conflict.count})`).join(", ")}` : "Conflicts: none detected"; const details = document.createElement("div"); details.textContent = insight.lines.join(" "); const high = document.createElement("button"); high.textContent = "High"; high.onclick = () => chart.focusTime(insight.stats.high.time); const low = document.createElement("button"); low.textContent = "Low"; low.onclick = () => chart.focusTime(insight.stats.low.time); rangeInsight.replaceChildren(Object.assign(document.createElement("strong"), { textContent: insight.headline }), verified, structure, conflicts, details, high, low); }
@@ -180,8 +188,9 @@ for (const availableSymbol of ["BTC/USD", "ETH/USD", "SOL/USD"]) { const element
 updateSymbolButtons();
 function selectSymbol(nextSymbol: string): void { if (nextSymbol === symbol) return; symbol = nextSymbol; loadStartedAt.set(symbol, Date.now()); const cached = seriesCache.get(symbol); loadedBars = cached?.slice() ?? []; generation = chart.setSeries({ symbol, baseInterval: "1m", precision: cached ? precisionForBars(cached) : 2 }); if (cached?.length) chart.setHistory(cached); feed?.setSymbol(symbol); chart.markDataHealth({ time: Date.now(), kind: "reconnect", detail: `switched to ${symbol}` }); log(`switched symbol to ${symbol}${cached?.length ? " (cached)" : ""}`); }
 function updateSymbolButtons(): void { for (const [availableSymbol, element] of symbolButtons) { const status = symbolAvailability.get(availableSymbol); const label = status?.reason === "market closed" ? "market closed" : status?.live === false ? "unavailable" : status?.live === true ? "live" : currentStatus.source === "sim" ? "sim" : "pending"; element.textContent = `${availableSymbol} · ${label}`; element.title = status?.reason ?? "Live availability pending"; element.classList.toggle("active", availableSymbol === symbol); } }
-askButton.onclick = runAsk;
+askButton.onclick = () => { void runAsk(); };
 askInput.onkeydown = (event) => { if (event.key === "Enter") runAsk(); };
+askClearButton.onclick = () => { chart.clearQuery(); askHelp.textContent = ""; askSpec.textContent = ""; askResults.replaceChildren(); };
 rangeButton.onclick = showRangeInsight;
 for (const phrase of ["close above sma 10", "biggest candle"]) { const example = document.createElement("button"); example.textContent = phrase; example.title = `Run: ${phrase}`; example.onclick = () => { askInput.value = phrase; void runAsk(); }; askExamples.append(example); }
 loadStartedAt.set(symbol, Date.now());
