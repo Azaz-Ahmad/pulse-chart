@@ -11,8 +11,8 @@ export class Viewport {
   public setInterval(interval: Interval): void { this.time.setInterval(interval); }
   public setRightTime(time: number): void { this.time.setRightTime(time); }
   public resize(width: number, height: number): void { this.width = width; this.height = height; this.time.state.width = width; }
-  public goLive(): void { this.followLive = true; this.time.state.rightOffset = 0; }
-  public shiftForPrepend(addedBars: number): void { this.time.shiftForPrepend(addedBars); }
+  public goLive(): void { this.followLive = true; this.time.state.rightOffset = 5; }
+  public shiftForPrepend(_addedBars: number): void { /* Absolute timestamps keep the visible view stable while older bars are inserted. */ }
   public priceRange(bars: readonly Bar[]): { min: number; max: number } { return this.manualPriceRange ?? autoscale(bars); }
   public setManualPriceRange(range: { min: number; max: number }): void { this.manualPriceRange = { ...range }; }
   public restoreAutoScale(): void { this.manualPriceRange = null; }

@@ -1,5 +1,27 @@
 <!doctype html>
 <html lang="en">
-  <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Pulse Chart Demo</title></head>
-  <body><main><h1>Pulse Chart</h1><div id="charts"></div><div id="controls"></div><pre id="stats"></pre></main><script type="module" src="/src/main.ts"></script></body>
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pulse Chart</title>
+  </head>
+  <body>
+    <main>
+      <header class="page-header">
+        <h1>Pulse Chart</h1>
+        <p>Portable live candlestick charts with honest gaps and predictable state.</p>
+      </header>
+      <nav id="toolbar" class="toolbar" aria-label="Chart controls"></nav>
+      <section class="workspace">
+        <div id="chart-host" class="chart-host"></div>
+        <aside class="side-panel">
+          <h2>Feed stats</h2>
+          <table><tbody id="stats-table"></tbody></table>
+          <h2>Chaos log</h2>
+          <ol id="chaos-log" class="chaos-log"></ol>
+        </aside>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
 </html>

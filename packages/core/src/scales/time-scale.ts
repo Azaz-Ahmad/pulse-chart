@@ -13,6 +13,6 @@ export class TimeScale {
   public visibleTimeRange(): { from: number; to: number } { const from = this.xToTime(0); return { from, to: this.xToTime(this.state.width) }; }
   public zoomAt(anchorX: number, factor: number): void { const time = this.xToTime(anchorX); const spacing = clamp(this.state.barSpacing * factor, 1, 60); this.state.barSpacing = spacing; this.rightTime = time + ((this.state.width - anchorX) / spacing - this.state.rightOffset) * intervalMs(this.interval); }
   public pan(dx: number): void { this.state.rightOffset -= dx / this.state.barSpacing; }
-  public shiftForPrepend(addedBars: number): void { this.state.rightOffset += addedBars; }
+  public shiftForPrepend(_addedBars: number): void { /* Absolute timestamps keep the same screen coordinate after prepending. */ }
 }
 function clamp(value: number, min: number, max: number): number { return Math.min(max, Math.max(min, value)); }

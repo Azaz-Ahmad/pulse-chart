@@ -1,5 +1,5 @@
 import { BarStore } from "../series/bar-store.js";
-import { applyTick, upsertBar } from "../updates/merge-rules.js";
+import { applyTick, fillGap as fillGapBars, upsertBar } from "../updates/merge-rules.js";
 import { resample } from "../aggregate/resample.js";
 import { intervalMs } from "../types.js";
 import type { Bar, Interval, Tick, UpdateResult } from "../types.js";
@@ -15,7 +15,7 @@ export type DirtyFlags = Set<"data" | "viewport" | "overlay">;
 export class ChartState {
   public options: ChartOptions = { symbol: "", baseInterval: "1m", interval: "1m", precision: 2, theme: "dark" };
   public readonly store = new BarStore();
-  public readonly viewport = new Viewport("1m", { barSpacing: 8, rightOffset: 0, width: 800 }, 800, 400);
+  public readonly viewport = new Viewport("1m", { barSpacing: 8, rightOffset: 5, width: 800 }, 800, 400);
   public indicators: IndicatorConfig[] = [];
   public annotations: Annotation[] = [];
   public crosshair: CrosshairState | null = null;
@@ -30,8 +30,10 @@ export class ChartState {
     this.options = { ...this.options, ...options, interval: options.baseInterval };
     this.cache.clear(); this.historyPending = false; this.detachedAppended = 0; this.viewport.setInterval(options.baseInterval); this.store.setSeries([]); this.mark("data", "viewport"); return this.store.generation;
   }
+  public applyOptions(options: Partial<Pick<ChartOptions, "theme" | "precision" | "interval">>): void { if (options.theme) this.options.theme = options.theme; if (options.precision !== undefined) this.options.precision = options.precision; if (options.interval && options.interval !== this.options.interval) this.setTimeframe(options.interval); this.mark("data", "overlay"); }
   public setHistory(bars: readonly Bar[]): void { this.store.setHistory(bars); this.cache.clear(); this.historyPending = false; this.refreshRightEdge(); this.mark("data", "viewport"); }
   public prependHistory(bars: readonly Bar[]): { added: number; oldestTime?: number } { const result = this.store.prependHistory(bars); this.viewport.shiftForPrepend(result.added); this.cache.clear(); this.historyPending = false; this.mark("data", "viewport"); return result; }
+  public fillGap(bars: readonly Bar[]): number { const added = fillGapBars(this.store, bars, this.options.baseInterval); this.cache.clear(); this.mark("data", "viewport"); return added; }
   public applyUpdate(update: Bar | Tick, generation = this.store.generation): UpdateResult {
     const result = "price" in update ? applyTick(this.store, update, this.options.baseInterval, generation) : upsertBar(this.store, update, generation, this.options.baseInterval);
     if (result.kind !== "duplicate" && result.kind !== "obsolete-rejected" && result.kind !== "stale-rejected") { this.cache.clear(); if (this.viewport.followLive) this.refreshRightEdge(); else if (result.kind === "appended") this.detachedAppended += 1; this.mark("data", "viewport"); }

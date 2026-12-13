@@ -52,7 +52,7 @@ describe("scales", () => {
     scale.zoomAt(x, 2);
     expect(scale.timeToX(time)).toBeCloseTo(x);
     scale.shiftForPrepend(3);
-    expect(scale.xToTime(x)).not.toBe(time);
+    expect(scale.xToTime(x)).toBe(time);
   });
 
   it("creates a readable set of price ticks", () => {

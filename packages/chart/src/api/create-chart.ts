@@ -22,8 +22,10 @@ export function createChart(container: HTMLElement, options: ChartCreationOption
   const notifyUpdate = (result: UpdateResult): UpdateResult => { emit("update", result); emit("stats", state.store.stats()); if (result.kind === "inserted") emit("gap", state.store.stats().gaps); checkHistory(); scheduler.schedule(); return result; };
   const api: ChartApi = {
     setSeries(value) { ensureAlive(); const generation = state.setSeries(value); scheduler.schedule(); return generation; },
+    applyOptions(value) { ensureAlive(); state.applyOptions(value); scheduler.schedule(); },
     setHistory(value) { ensureAlive(); state.setHistory(value); state.setLastUpdateTime(Date.now()); notifyUpdate({ kind: "updated", index: -1 }); },
     prependHistory(value) { ensureAlive(); const result = state.prependHistory(value); scheduler.schedule(); return result; },
+    fillGap(value) { ensureAlive(); const added = state.fillGap(value); state.setLastUpdateTime(Date.now()); emit("stats", state.store.stats()); scheduler.schedule(); return added; },
     pushUpdate(value) { ensureAlive(); const { generation, ...update } = value; const result = state.applyUpdate(update, generation); if (result.kind !== "duplicate" && result.kind !== "obsolete-rejected" && result.kind !== "stale-rejected") state.setLastUpdateTime(Date.now()); return notifyUpdate(result); },
     setTimeframe(value) { ensureAlive(); state.setTimeframe(value); emit("viewport", state.viewport.time.visibleTimeRange()); scheduler.schedule(); },
     setIndicators(value: IndicatorConfig[]) { ensureAlive(); state.setIndicators(value); scheduler.schedule(); },
@@ -33,6 +35,7 @@ export function createChart(container: HTMLElement, options: ChartCreationOption
     subscribe(event, callback) { ensureAlive(); const callbacks = listeners.get(event) ?? new Set(); callbacks.add(callback); listeners.set(event, callbacks); return () => callbacks.delete(callback); },
     resize(width, height) { ensureAlive(); host.resize(width, height); },
     goLive() { ensureAlive(); state.goLive(); scheduler.schedule(); },
+    setConnectionStatus(connected) { ensureAlive(); state.setLastUpdateTime(state.lastUpdateTime, connected); scheduler.schedule(); },
     destroy() { if (destroyed) return; destroyed = true; scheduler.cancel(); host.destroy(); disposables.clear(); listeners.clear(); state.setSeries({ symbol: "", baseInterval: "1m", precision: 2 }); },
     resourceCount() { return disposables.count(); },
   };
