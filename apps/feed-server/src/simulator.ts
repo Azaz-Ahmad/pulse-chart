@@ -21,7 +21,7 @@ export class ServerSimulator {
   private createState(symbol: string): { seed: number; close: number; time: number } {
     let seed = 19;
     for (const character of symbol) seed = (seed * 31 + character.charCodeAt(0)) & 0x7fffffff;
-    return { seed, close: 100, time: 0 };
+    return { seed, close: basePrice(symbol), time: 0 };
   }
 
   private nextBar(state: { seed: number; close: number; time: number }, time: number): Bar {
@@ -37,5 +37,6 @@ export class ServerSimulator {
 }
 
 function precisionForSymbol(symbol: string): number { return symbol === "EUR/USD" ? 5 : 2; }
+function basePrice(symbol: string): number { return symbol === "ETH/USD" ? 1_500 : symbol === "EUR/USD" ? 1.08 : 48_000; }
 function roundForSymbol(symbol: string, value: number): number { return Number(value.toFixed(precisionForSymbol(symbol))); }
 function roundBar(symbol: string, bar: Bar): Bar { const open = roundForSymbol(symbol, bar.open); const close = roundForSymbol(symbol, bar.close); const high = Math.max(open, close, roundForSymbol(symbol, bar.high)); const low = Math.min(open, close, roundForSymbol(symbol, bar.low)); return { ...bar, open, high, low, close }; }

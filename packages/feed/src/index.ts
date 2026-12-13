@@ -28,7 +28,7 @@ export function createFeed(options: FeedOptions): FeedHandle {
   const armWatchdog = (): void => { clearWatchdog(); watchdogTimer = setTimeout(() => { status({ state: "stale", source: "sim", lastEventTime: lastBarTime }); socket?.close(); }, 12_000); resourceCount += 1; };
   const historyUrl = (before?: number, range?: { start: number; end: number }): string => { const url = new URL(options.url); url.protocol = url.protocol === "wss:" ? "https:" : "http:"; url.pathname = "/history"; const params = new URLSearchParams({ symbol, interval: "1m" }); if (range) { params.set("start_date", formatUtcDate(range.start)); params.set("end_date", formatUtcDate(range.end)); } else { params.set("count", "2000"); if (before !== undefined) params.set("before", String(before)); } url.search = params.toString(); return url.toString(); };
   const flushPending = (requestGeneration: number): void => { if (requestGeneration !== generation) return; loadingHistory = false; const buffered = pendingTicks; pendingTicks = []; for (const tick of buffered) options.onTick(tick); };
-  const requestBackfill = async (requestGeneration: number, retry = 0, before?: number, range?: { start: number; end: number }): Promise<void> => { if (disposed || requestGeneration !== generation) return; if (!fetchImpl) { flushPending(requestGeneration); return; } let retrying = false; try { const response = await fetchImpl(historyUrl(before, range)); const payload = await response.json() as unknown; if (requestGeneration !== generation || disposed) return; if (!response.ok) throw new Error(historyReason(payload, `HTTP ${response.status}`)); if (!Array.isArray(payload)) throw new Error(historyReason(payload, "history response was not an array")); const bars = payload as Bar[]; const filtered = historyLoaded && lastHistoryTime !== undefined ? bars.filter((bar) => bar.time > lastHistoryTime!) : bars; if (filtered.length === 0) throw new Error("history unavailable: empty response"); options.onBackfill?.(filtered); lastHistoryTime = filtered.at(-1)?.time ?? lastHistoryTime; historyLoaded = true; } catch (error) { if (retry < 1 && !disposed) { retrying = true; historyRetryTimer = setTimeout(() => { historyRetryTimer = null; void requestBackfill(requestGeneration, retry + 1, before, range); }, 2_000); } else { const reason = error instanceof Error ? error.message : "request failed"; const message = `history unavailable: ${reason}`; sourceLocked = true; setActiveSource("sim"); pendingTicks = []; status({ state: "stale", source: "sim", symbol, reason: message, lastEventTime: lastBarTime, message }); options.onBackfill?.([]); } } finally { if (!retrying) flushPending(requestGeneration); } };
+  const requestBackfill = async (requestGeneration: number, retry = 0, before?: number, range?: { start: number; end: number }): Promise<void> => { if (disposed || requestGeneration !== generation) return; if (!fetchImpl) { flushPending(requestGeneration); return; } let retrying = false; try { const response = await fetchHistory(fetchImpl, historyUrl(before, range)); const payload = await response.json() as unknown; if (requestGeneration !== generation || disposed) return; if (!response.ok) throw new Error(historyReason(payload, `HTTP ${response.status}`)); if (!Array.isArray(payload)) throw new Error(historyReason(payload, "history response was not an array")); const bars = payload as Bar[]; const filtered = historyLoaded && lastHistoryTime !== undefined ? bars.filter((bar) => bar.time > lastHistoryTime!) : bars; if (filtered.length === 0) throw new Error("history unavailable: empty response"); options.onBackfill?.(filtered); lastHistoryTime = filtered.at(-1)?.time ?? lastHistoryTime; historyLoaded = true; status({ state: "live", source: activeSource, symbol, lastEventTime: lastBarTime }); } catch (error) { if (retry < 1 && !disposed) { retrying = true; historyRetryTimer = setTimeout(() => { historyRetryTimer = null; void requestBackfill(requestGeneration, retry + 1, before, range); }, 2_000); } else { const reason = error instanceof Error ? error.message : "request failed"; const message = `history unavailable: ${reason}`; sourceLocked = true; setActiveSource("sim"); pendingTicks = []; status({ state: "stale", source: "sim", symbol, reason: message, lastEventTime: lastBarTime, message }); options.onBackfill?.([]); } } finally { if (!retrying) flushPending(requestGeneration); } };
   const connect = (): void => {
     if (disposed) return;
     status({ state: attempts ? "reconnecting" : "live", source: "sim", lastEventTime: lastBarTime });
@@ -41,6 +41,7 @@ export function createFeed(options: FeedOptions): FeedHandle {
       pendingTicks = [];
       socket?.send(JSON.stringify({ type: "subscribe", symbol }));
       status({ state: "live", source: "sim", lastEventTime: lastBarTime });
+      status({ state: "live", source: activeSource, symbol, message: "loading history…", lastEventTime: lastBarTime });
       void requestBackfill(currentGeneration, 0, historyLoaded ? now() : undefined);
       armWatchdog();
     };
@@ -48,8 +49,8 @@ export function createFeed(options: FeedOptions): FeedHandle {
       armWatchdog();
       try {
         const message = JSON.parse(event.data) as { type: string; symbol?: string; time?: number; price?: number; volume?: number; seq?: number; state?: FeedStatus["state"]; source?: FeedStatus["source"]; live?: boolean; reason?: string; t?: number };
-        if (message.type === "symbol-status" && message.symbol === symbol) { setActiveSource("twelvedata"); status({ state: message.live === false ? "stale" : "live", source: activeSource, symbol: message.symbol, live: message.live, reason: message.reason, message: message.reason, lastEventTime: lastBarTime }); return; }
-        if (message.type === "status") { setActiveSource(message.source ?? "sim"); status({ state: message.state ?? "live", source: activeSource, symbol: message.symbol, live: message.live, reason: message.reason, message: message.reason, lastEventTime: lastBarTime }); return; }
+        if (message.type === "symbol-status" && message.symbol === symbol) { setActiveSource("twelvedata"); status({ state: message.live === false ? "stale" : "live", source: activeSource, symbol: message.symbol, live: message.live, reason: message.reason, message: loadingHistory ? "loading history…" : message.reason, lastEventTime: lastBarTime }); return; }
+        if (message.type === "status") { setActiveSource(message.source ?? "sim"); status({ state: message.state ?? "live", source: activeSource, symbol: message.symbol, live: message.live, reason: message.reason, message: loadingHistory ? "loading history…" : message.reason, lastEventTime: lastBarTime }); return; }
         if (message.type !== "tick" || message.symbol !== symbol || message.time === undefined || message.price === undefined) return;
         if (message.source !== undefined && message.source !== activeSource) { status({ state: "live", source: activeSource, symbol, reason: `source mismatch: dropped ${message.source} tick`, stats: { sourceMismatch: 1 }, lastEventTime: lastBarTime }); return; }
         if (message.seq !== undefined && lastSeq !== undefined) {
@@ -82,4 +83,17 @@ function historyReason(payload: unknown, fallback: string): string {
     if (typeof value.error === "string") return value.error;
   }
   return fallback;
+}
+
+async function fetchHistory(fetchImpl: typeof fetch, url: string): Promise<Response> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15_000);
+  try {
+    return await fetchImpl(url, { signal: controller.signal });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw new Error("history request timed out after 15s");
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
 }

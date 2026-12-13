@@ -29,7 +29,7 @@ export class HistoryService {
     const latestPage = request.latestPage ?? (request.start === undefined && request.end === undefined && request.before >= Date.now() - intervalMs(request.interval));
     const key = this.cacheKey(request, latestPage);
     const cached = this.cached(key);
-    if (cached && (!latestPage || cached.error)) {
+    if (cached && !latestPage) {
       if (cached.error) throw this.failure(cached.error, "hit");
       return { bars: cached.bars ?? [], cache: "hit" };
     }

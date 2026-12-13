@@ -121,7 +121,9 @@ export function buildRenderModel(state: ChartState, now = state.lastUpdateTime):
   const age = now > 0 && state.lastUpdateTime > 0 ? Math.max(0, Math.floor((now - state.lastUpdateTime) / 1000)) : 0;
   const statusColor = state.feedStatus.state === "disconnected" ? theme.muted : state.feedStatus.state === "stale" || age > 15 ? theme.down : state.feedStatus.state === "reconnecting" || age >= 5 ? "#e4a73a" : theme.up;
   const sourceLabel = state.feedStatus.source === "twelvedata" ? "Twelve Data" : "Simulated";
-  const statusText = `● ${state.options.symbol} · ${state.options.interval} · ${sourceLabel} · updated ${age}s ago`;
+  const statusText = state.feedStatus.message === "loading history…"
+    ? `${state.options.symbol} · loading history…`
+    : `● ${state.options.symbol} · ${state.options.interval} · ${sourceLabel} · updated ${age}s ago`;
   overlay.push({ x: plot.x + 8, y: 16, text: truncateText(statusText, Math.max(0, plot.w - 16)), color: statusColor, font: AXIS_FONT });
   let badgeX = plot.x + 8 + estimateTextWidth(statusText) + 8;
   const addBadge = (text: string, color: string): void => { const badgeWidth = estimateTextWidth(text) + 12; if (badgeX + badgeWidth > plot.x + plot.w - 8) return; overlay.push({ x: badgeX, y: 3, w: badgeWidth, h: 18, fill: "rgba(127,141,161,0.16)" }, { x: badgeX + 6, y: 16, text, color, font: AXIS_FONT }); badgeX += badgeWidth + 8; };
