@@ -37,6 +37,6 @@ export class ServerSimulator {
 }
 
 function precisionForSymbol(symbol: string): number { return symbol === "EUR/USD" ? 5 : 2; }
-function basePrice(symbol: string): number { return symbol === "ETH/USD" ? 1_500 : symbol === "EUR/USD" ? 1.08 : 48_000; }
+function basePrice(symbol: string): number { return symbol === "ETH/USD" ? 1_500 : symbol === "SOL/USD" ? 150 : symbol === "EUR/USD" ? 1.08 : 48_000; }
 function roundForSymbol(symbol: string, value: number): number { return Number(value.toFixed(precisionForSymbol(symbol))); }
 function roundBar(symbol: string, bar: Bar): Bar { const open = roundForSymbol(symbol, bar.open); const close = roundForSymbol(symbol, bar.close); const high = Math.max(open, close, roundForSymbol(symbol, bar.high)); const low = Math.min(open, close, roundForSymbol(symbol, bar.low)); return { ...bar, open, high, low, close }; }

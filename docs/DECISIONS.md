@@ -15,3 +15,6 @@
 ## Left out
 
 Drawing tools, multi-pane layouts, WebGL, and an LLM in the library are intentionally outside this lean scope. They would add product and lifecycle surface without being required by the current data, evidence, and rendering model.
+## Symbol coverage
+
+Chose 24/7 crypto symbols so the live feed is testable any day; forex works via config but pauses on weekends (shown as "market closed").

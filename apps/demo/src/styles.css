@@ -20,6 +20,8 @@ td { padding: 4px 0; border-bottom: 1px solid #26313f; }
 td:last-child { text-align: right; color: #f0c674; }
 .chaos-log { margin: 0; padding-left: 20px; font-size: 11px; color: #aebbd0; }
 .chaos-log li { margin: 4px 0; }
+.test-lab-toolbar { display: grid; gap: 8px; }
+details summary { cursor: pointer; color: #f0c674; font-size: 14px; }
 .ask-controls { display: flex; gap: 6px; }
 .ask-controls input { min-width: 0; flex: 1; }
 .muted { color: #9ba9bb; font-size: 12px; }

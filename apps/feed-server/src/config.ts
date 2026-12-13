@@ -22,5 +22,5 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): FeedServerConf
   const hasKey = Boolean(env.TWELVE_DATA_API_KEY);
   const mode = requested === "twelvedata" && hasKey ? "twelvedata" : "sim";
   const sourceReason = mode === "sim" ? (hasKey ? "FEED_MODE=sim" : "no TWELVE_DATA_API_KEY") : undefined;
-  return { apiKey: env.TWELVE_DATA_API_KEY, mode, sourceReason, port: Number(env.PORT ?? 8787), symbols: (env.SYMBOLS ?? "BTC/USD,ETH/USD,EUR/USD").split(",").map((symbol) => symbol.trim()).filter(Boolean) };
+  return { apiKey: env.TWELVE_DATA_API_KEY, mode, sourceReason, port: Number(env.PORT ?? 8787), symbols: (env.SYMBOLS ?? "BTC/USD,ETH/USD,SOL/USD").split(",").map((symbol) => symbol.trim()).filter(Boolean) };
 }

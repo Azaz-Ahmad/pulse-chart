@@ -15,6 +15,7 @@ const askSpec = document.querySelector<HTMLElement>("#ask-spec")!;
 const askResults = document.querySelector<HTMLElement>("#ask-results")!;
 const rangeButton = document.querySelector<HTMLButtonElement>("#range-button")!;
 const rangeInsight = document.querySelector<HTMLElement>("#range-insight")!;
+const testLabToolbar = document.querySelector<HTMLElement>("#test-lab-toolbar")!;
 const simulator = new FeedSimulator();
 const offline = new URLSearchParams(location.search).has("offline");
 const development = location.hostname === "localhost" || location.hostname === "127.0.0.1";
@@ -43,17 +44,20 @@ function connectFeed(): void {
   feed?.dispose();
   let fallbackGeneration = -1;
   let historyLoaded = loadedBars.length > 0;
+  let fallbackUsed = false;
   feed = createFeed({
     url: feedUrl,
     symbol,
     onTick: (event) => { const { symbol: _eventSymbol, ...tick } = event; chart.pushUpdate(tick); },
     onStatus: (status) => {
       if (status.symbol && status.symbol !== symbol) return;
+      if (historyLoaded && currentStatus.source === "twelvedata" && status.source === "sim") return;
       currentStatus = status;
       if (status.symbol && status.live !== undefined) { symbolAvailability.set(status.symbol, { live: status.live, reason: status.reason }); updateSymbolButtons(); }
       chart.setFeedStatus(status);
       if (status.message?.startsWith("history unavailable") && development && fallbackGeneration !== generation) {
         fallbackGeneration = generation;
+        fallbackUsed = true;
         const fallbackBars = simulator.history(2_000, Date.now(), symbol);
         loadedBars = fallbackBars.slice();
         generation = chart.setSeries({ symbol, baseInterval: "1m", precision: precisionForBars(fallbackBars) });
@@ -68,11 +72,14 @@ function connectFeed(): void {
     },
     onBackfill: (bars) => {
       if (!bars.length) return;
-      if (!historyLoaded) {
+      if (!historyLoaded || fallbackUsed) {
         generation = chart.setSeries({ symbol, baseInterval: "1m", precision: precisionForBars(bars) });
         chart.setHistory(bars);
         loadedBars = bars.slice();
         historyLoaded = true;
+        currentStatus = { ...currentStatus, state: "live", source: "twelvedata", symbol, reason: undefined, message: undefined };
+        chart.setFeedStatus(currentStatus);
+        fallbackUsed = false;
         log(`backfilled ${bars.length} bars`);
       } else {
         chart.applyOptions({ precision: precisionForBars(bars) });
@@ -99,7 +106,7 @@ function showRangeInsight(): void { const insight = chart.inspectRange(chart.get
 
 function log(message: string): void { const item = document.createElement("li"); item.textContent = message; chaosLog.prepend(item); while (chaosLog.children.length > 8) chaosLog.lastElementChild?.remove(); }
 function formatLocalTime(time: number): string { return new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
-function group(label: string): HTMLElement { const element = document.createElement("div"); element.className = "toolbar-group"; element.setAttribute("aria-label", label); toolbar.append(element); return element; }
+function group(label: string, parent: HTMLElement = toolbar): HTMLElement { const element = document.createElement("div"); element.className = "toolbar-group"; element.setAttribute("aria-label", label); parent.append(element); return element; }
 function button(parent: HTMLElement, label: string, action: () => void): void { const element = document.createElement("button"); element.textContent = label; element.onclick = action; parent.append(element); }
 function isRejected(result: UpdateResult): boolean { return result.kind === "duplicate" || result.kind === "obsolete-rejected" || result.kind === "stale-rejected"; }
 async function chaos(action: string, n?: number): Promise<void> { if (offline) { log(`${action} queued in offline mode`); return; } try { await fetch("/chaos", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, symbol, n }) }); log(`${action} queued`); } catch { log(`${action} unavailable`); } }
@@ -107,11 +114,11 @@ async function chaos(action: string, n?: number): Promise<void> { if (offline) {
 const timeframe = group("Timeframe"); button(timeframe, "1m", () => chart.setTimeframe("1m")); button(timeframe, "5m", () => chart.setTimeframe("5m")); button(timeframe, "15m", () => chart.setTimeframe("15m")); button(timeframe, "1h", () => chart.setTimeframe("1h"));
 const indicators = group("Indicators"); button(indicators, "SMA10", () => chart.setIndicators([{ type: "sma", period: 10, color: "#f4c95d" }])); button(indicators, "EMA20", () => chart.setIndicators([{ type: "ema", period: 20, color: "#a78bfa" }]));
 const live = group("Live"); button(live, "Go live", () => chart.goLive()); button(live, "Dark / light", () => { const next = document.documentElement.dataset.theme === "light" ? "dark" : "light"; document.documentElement.dataset.theme = next; chart.applyOptions({ theme: next }); });
-const chaosGroup = group("Chaos"); button(chaosGroup, "Duplicate", () => void chaos("duplicate")); button(chaosGroup, "Late tick", () => void chaos("out-of-order", 1)); button(chaosGroup, "Out-of-order burst", () => void chaos("out-of-order", 5)); const skip = document.createElement("input"); skip.type = "number"; skip.min = "1"; skip.value = "3"; skip.title = "Skipped intervals"; chaosGroup.append(skip); button(chaosGroup, "Skip N intervals", () => void chaos("gap", Number(skip.value) || 3)); button(chaosGroup, "Disconnect 10s → reconnect", () => void chaos("disconnect", 10)); button(chaosGroup, "Burst 50", () => void chaos("burst", 50));
-const lifecycle = group("Lifecycle"); button(lifecycle, "Switch symbol", () => { symbol = symbol === "BTC/USD" ? "ETH/USD" : "BTC/USD"; loadedBars = []; generation = chart.setSeries({ symbol, baseInterval: "1m", precision: 2 }); feed?.setSymbol(symbol); chart.markDataHealth({ time: Date.now(), kind: "reconnect", detail: `switched to ${symbol}` }); log(`switched symbol to ${symbol}`); }); button(lifecycle, "Mobile view", () => { chartHost.classList.toggle("mobile-preview"); chart.resize(); }); button(lifecycle, "Destroy ×20", () => { const before = chart.resourceCount(); const preservedBars = loadedBars.slice(); feed?.dispose(); chart.destroy(); for (let index = 0; index < 20; index += 1) { chart = createChart(chartHost, { symbol, baseInterval: "1m", precision: precisionForBars(preservedBars) }); if (preservedBars.length) { chart.setSeries({ symbol, baseInterval: "1m", precision: precisionForBars(preservedBars) }); chart.setHistory(preservedBars); } chart.destroy(); } startChart(); requestAnimationFrame(() => log(`destroy ×20: resources ${before} → ${chart.resourceCount()}`)); });
+const chaosGroup = group("Chaos", testLabToolbar); button(chaosGroup, "Duplicate", () => void chaos("duplicate")); button(chaosGroup, "Late tick", () => void chaos("out-of-order", 1)); button(chaosGroup, "Out-of-order burst", () => void chaos("out-of-order", 5)); const skip = document.createElement("input"); skip.type = "number"; skip.min = "1"; skip.value = "3"; skip.title = "Skipped intervals"; chaosGroup.append(skip); button(chaosGroup, "Skip N intervals", () => void chaos("gap", Number(skip.value) || 3)); button(chaosGroup, "Disconnect 10s → reconnect", () => void chaos("disconnect", 10)); button(chaosGroup, "Burst 50", () => void chaos("burst", 50));
+const lifecycle = group("Lifecycle", testLabToolbar); button(lifecycle, "Mobile view", () => { chartHost.classList.toggle("mobile-preview"); chart.resize(); }); button(lifecycle, "Destroy ×20", () => { const before = chart.resourceCount(); const preservedBars = loadedBars.slice(); feed?.dispose(); chart.destroy(); for (let index = 0; index < 20; index += 1) { chart = createChart(chartHost, { symbol, baseInterval: "1m", precision: precisionForBars(preservedBars) }); if (preservedBars.length) { chart.setSeries({ symbol, baseInterval: "1m", precision: precisionForBars(preservedBars) }); chart.setHistory(preservedBars); } chart.destroy(); } startChart(); requestAnimationFrame(() => log(`destroy ×20: resources ${before} → ${chart.resourceCount()}`)); });
 
 const symbolGroup = group("Symbols");
-for (const availableSymbol of ["BTC/USD", "ETH/USD", "EUR/USD"]) { const element = document.createElement("button"); element.onclick = () => selectSymbol(availableSymbol); symbolButtons.set(availableSymbol, element); symbolGroup.append(element); }
+for (const availableSymbol of ["BTC/USD", "ETH/USD", "SOL/USD"]) { const element = document.createElement("button"); element.onclick = () => selectSymbol(availableSymbol); symbolButtons.set(availableSymbol, element); symbolGroup.append(element); }
 updateSymbolButtons();
 function selectSymbol(nextSymbol: string): void { if (nextSymbol === symbol) return; symbol = nextSymbol; loadedBars = []; generation = chart.setSeries({ symbol, baseInterval: "1m", precision: 2 }); feed?.setSymbol(symbol); chart.markDataHealth({ time: Date.now(), kind: "reconnect", detail: `switched to ${symbol}` }); log(`switched symbol to ${symbol}`); }
 function updateSymbolButtons(): void { for (const [availableSymbol, element] of symbolButtons) { const status = symbolAvailability.get(availableSymbol); const label = status?.reason === "market closed" ? "market closed" : status?.live === false ? "unavailable" : status?.live === true ? "live" : currentStatus.source === "sim" ? "sim" : "pending"; element.textContent = `${availableSymbol} · ${label}`; element.title = status?.reason ?? "Live availability pending"; element.classList.toggle("active", availableSymbol === symbol); } }

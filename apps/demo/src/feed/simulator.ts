@@ -11,5 +11,5 @@ export class FeedSimulator {
 }
 
 function roundForSymbol(symbol: string, value: number): number { return Number(value.toFixed(symbol === "EUR/USD" ? 5 : 2)); }
-function basePrice(symbol: string): number { return symbol === "ETH/USD" ? 1_500 : symbol === "EUR/USD" ? 1.08 : 48_000; }
-function stepForSymbol(symbol: string): number { return symbol === "EUR/USD" ? 0.001 : symbol === "ETH/USD" ? 2 : 20; }
+function basePrice(symbol: string): number { return symbol === "ETH/USD" ? 1_500 : symbol === "SOL/USD" ? 150 : symbol === "EUR/USD" ? 1.08 : 48_000; }
+function stepForSymbol(symbol: string): number { return symbol === "EUR/USD" ? 0.001 : symbol === "ETH/USD" ? 2 : symbol === "SOL/USD" ? 0.5 : 20; }
