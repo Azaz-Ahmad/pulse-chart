@@ -86,13 +86,13 @@ export function buildRenderModel(state: ChartState, now = state.lastUpdateTime):
   let lastLabelX = Number.NEGATIVE_INFINITY;
   for (const bar of bars) {
     const x = state.viewport.time.timeToX(bar.time);
-    if (x < plot.x || x > plot.x + plot.w || x - lastLabelX < 90) continue;
+    if (x < plot.x || x > plot.x + plot.w || x - lastLabelX < 90 || (state.crosshair && Math.abs(x - state.crosshair.x) < 40)) continue;
     const date = new Date(bar.time);
     const text = date.getHours() === 0 && date.getMinutes() === 0 ? `${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}` : formatTimeLabel(bar.time);
     axes.push({ x: Math.max(plot.x + 4, x), y: plot.y + plot.h + 18, text, color: theme.muted, font: AXIS_FONT, align: "left" });
     lastLabelX = x;
   }
-  if (lastLabelX === Number.NEGATIVE_INFINITY && bars[0]) axes.push({ x: plot.x + 4, y: plot.y + plot.h + 18, text: formatTimeLabel(bars[0].time), color: theme.muted, font: AXIS_FONT, align: "left" });
+  if (lastLabelX === Number.NEGATIVE_INFINITY && bars[0] && (!state.crosshair || Math.abs(plot.x + 4 - state.crosshair.x) >= 40)) axes.push({ x: plot.x + 4, y: plot.y + plot.h + 18, text: formatTimeLabel(bars[0].time), color: theme.muted, font: AXIS_FONT, align: "left" });
   if (last) axes.push({ x: width - 58, y: toY(last.close), text: formatPrice(last.close, state.options.precision), color: last.close >= last.open ? theme.up : theme.down, font: AXIS_FONT, align: "left", baseline: "middle" });
   const tagYs: number[] = [];
   for (const config of state.indicators) {
