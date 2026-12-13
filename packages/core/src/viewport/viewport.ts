@@ -1,0 +1,14 @@
+import type { Bar, Interval } from "../types.js";
+import { TimeScale, type TimeScaleState } from "../scales/time-scale.js";
+import { autoscale, priceToY, yToPrice } from "../scales/price-scale.js";
+
+export class Viewport {
+  public readonly time: TimeScale;
+  public followLive = true;
+  public constructor(interval: Interval, state: TimeScaleState, public width: number, public height: number, public inset = { top: 0, right: 0, bottom: 0, left: 0 }) { this.time = new TimeScale(interval, state); }
+  public pan(dx: number): void { this.time.pan(dx); this.followLive = false; }
+  public goLive(): void { this.followLive = true; this.time.state.rightOffset = 0; }
+  public shiftForPrepend(addedBars: number): void { this.time.shiftForPrepend(addedBars); }
+  public priceToY(price: number, bars: readonly Bar[]): number { const range = autoscale(bars); return priceToY(price, range.min, range.max, this.height - this.inset.top - this.inset.bottom) + this.inset.top; }
+  public yToPrice(y: number, bars: readonly Bar[]): number { const range = autoscale(bars); return yToPrice(y - this.inset.top, range.min, range.max, this.height - this.inset.top - this.inset.bottom); }
+}
