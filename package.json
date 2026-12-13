@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "pnpm --filter @pulse/core build",
-    "dev": "pnpm --filter @pulse/core build --watch",
+    "build": "pnpm -r build",
+    "dev": "pnpm --filter @pulse/demo dev",
     "test": "vitest run",
     "typecheck": "tsc -b"
   },

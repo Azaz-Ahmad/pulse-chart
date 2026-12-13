@@ -7,3 +7,7 @@ export * from "./scales/price-scale.js";
 export * from "./viewport/viewport.js";
 export * from "./indicators/sma.js";
 export * from "./indicators/ema.js";
+export * from "./state/chart-state.js";
+export * from "./render/render-model.js";
+export * from "./render/theme.js";
+export * from "./render/build-render-model.js";

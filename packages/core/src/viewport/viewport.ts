@@ -7,6 +7,9 @@ export class Viewport {
   public followLive = true;
   public constructor(interval: Interval, state: TimeScaleState, public width: number, public height: number, public inset = { top: 0, right: 0, bottom: 0, left: 0 }) { this.time = new TimeScale(interval, state); }
   public pan(dx: number): void { this.time.pan(dx); this.followLive = false; }
+  public setInterval(interval: Interval): void { this.time.setInterval(interval); }
+  public setRightTime(time: number): void { this.time.setRightTime(time); }
+  public resize(width: number, height: number): void { this.width = width; this.height = height; this.time.state.width = width; }
   public goLive(): void { this.followLive = true; this.time.state.rightOffset = 0; }
   public shiftForPrepend(addedBars: number): void { this.time.shiftForPrepend(addedBars); }
   public priceToY(price: number, bars: readonly Bar[]): number { const range = autoscale(bars); return priceToY(price, range.min, range.max, this.height - this.inset.top - this.inset.bottom) + this.inset.top; }

@@ -15,7 +15,32 @@ importers:
         specifier: ^2.1.8
         version: 2.1.9
 
+  apps/demo:
+    dependencies:
+      '@pulse/chart':
+        specifier: workspace:*
+        version: link:../../packages/chart
+    devDependencies:
+      vite:
+        specifier: ^5.4.11
+        version: 5.4.21
+
+  packages/chart:
+    dependencies:
+      '@pulse/core':
+        specifier: workspace:*
+        version: link:../core
+      '@pulse/renderer-canvas':
+        specifier: workspace:*
+        version: link:../renderer-canvas
+
   packages/core: {}
+
+  packages/renderer-canvas:
+    dependencies:
+      '@pulse/core':
+        specifier: workspace:*
+        version: link:../core
 
 packages:
 

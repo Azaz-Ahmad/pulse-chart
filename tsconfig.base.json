@@ -10,6 +10,12 @@
     "composite": true,
     "rootDir": "src",
     "outDir": "dist",
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "baseUrl": ".",
+    "paths": {
+      "@pulse/core": ["packages/core/src/index.ts"],
+      "@pulse/renderer-canvas": ["packages/renderer-canvas/src/index.ts"],
+      "@pulse/chart": ["packages/chart/src/index.ts"]
+    }
   }
 }
