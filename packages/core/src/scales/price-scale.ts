@@ -13,4 +13,4 @@ export function niceTicks(min: number, max: number): number[] {
   if (result.length < 5) { step /= 2; start = Math.ceil(min / step) * step; result = []; for (let value = start; value <= max + step * 0.001; value += step) result.push(Number(value.toPrecision(12))); }
   return result.slice(0, 8);
 }
-export function formatPrice(price: number, precision = 2): string { return price.toFixed(precision); }
+export function formatPrice(price: number, precision = 2): string { return new Intl.NumberFormat("en-US", { minimumFractionDigits: precision, maximumFractionDigits: precision, useGrouping: true }).format(price); }

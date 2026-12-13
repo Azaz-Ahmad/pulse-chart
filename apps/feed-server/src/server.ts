@@ -53,7 +53,7 @@ async function handleHttp(request: IncomingMessage, response: ServerResponse): P
   if (request.method === "GET" && url.pathname === "/history") {
     const symbol = url.searchParams.get("symbol") ?? config.symbols[0] ?? "BTC/USD";
     const interval = (url.searchParams.get("interval") ?? "1m") as Interval;
-    const count = Math.min(2_000, Math.max(1, Number(url.searchParams.get("count") ?? 200)));
+    const count = Math.min(5_000, Math.max(1, Number(url.searchParams.get("count") ?? 2_000)));
     const before = Number(url.searchParams.get("before") ?? Date.now());
     try { json(response, await history(symbol, count, before, interval)); } catch (error) { const reason = error instanceof Error ? error.message : "history unavailable"; console.log(`twelvedata history error: ${reason}`); json(response, { error: "history unavailable", reason }, 502); }
     return;
