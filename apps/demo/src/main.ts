@@ -37,6 +37,7 @@ let latestStats: DemoStats = { bars: 0, duplicatesDropped: 0, lateFixes: 0, stal
 let logEntries: Array<{ time: string; message: string; count: number }> = [];
 const symbolAvailability = new Map<string, { live: boolean; reason?: string | undefined }>();
 const symbolButtons = new Map<string, HTMLButtonElement>();
+const askExamplePhrases = ["close above sma 10", "biggest candle"];
 
 function startChart(): void {
   chart = createChart(chartHost, { theme: "dark" });
@@ -133,11 +134,12 @@ function renderAskClarification(result: Extract<AskResult, { kind: "clarify" }>,
 }
 
 function renderSuggestions(suggestions: string[]): void {
-  const chips = suggestions.map((suggestion) => { const chip = document.createElement("button"); chip.textContent = suggestion; chip.title = `Ask: ${suggestion}`; chip.onclick = () => { askInput.value = suggestion; void runAsk(); }; return chip; });
+  const uniqueSuggestions = [...new Set(suggestions)].filter((suggestion) => !askExamplePhrases.includes(suggestion));
+  const chips = uniqueSuggestions.map((suggestion) => { const chip = document.createElement("button"); chip.textContent = suggestion; chip.title = `Ask: ${suggestion}`; chip.onclick = () => { askInput.value = suggestion; void runAsk(); }; return chip; });
   askResults.replaceChildren(...chips);
 }
 
-function appendSuggestions(suggestions: string[]): void { const chips = document.createElement("div"); chips.className = "result-chips ask-suggestions"; for (const suggestion of suggestions) { const chip = document.createElement("button"); chip.textContent = suggestion; chip.title = `Ask: ${suggestion}`; chip.onclick = () => { askInput.value = suggestion; void runAsk(); }; chips.append(chip); } askResults.append(chips); }
+function appendSuggestions(suggestions: string[]): void { const uniqueSuggestions = [...new Set(suggestions)].filter((suggestion) => !askExamplePhrases.includes(suggestion)); if (uniqueSuggestions.length === 0) return; const chips = document.createElement("div"); chips.className = "result-chips ask-suggestions"; for (const suggestion of uniqueSuggestions) { const chip = document.createElement("button"); chip.textContent = suggestion; chip.title = `Ask: ${suggestion}`; chip.onclick = () => { askInput.value = suggestion; void runAsk(); }; chips.append(chip); } askResults.append(chips); }
 async function copySpec(value: string, button: HTMLButtonElement): Promise<void> { try { if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(value); else copyWithSelection(value); } catch { copyWithSelection(value); } button.textContent = "Copied ✓"; window.setTimeout(() => { button.textContent = "Copy"; }, 1_500); }
 function copyWithSelection(value: string): void { const textarea = document.createElement("textarea"); textarea.value = value; textarea.style.position = "fixed"; textarea.style.opacity = "0"; document.body.append(textarea); textarea.select(); document.execCommand("copy"); textarea.remove(); }
 
@@ -155,8 +157,18 @@ async function runAsk(): Promise<void> {
   try {
     const range = chart.getVisibleRange();
     const response = await fetch("/ask/plan", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question: askInput.value, symbol, interval: "1m", visibleRange: range }) });
-    const body = await response.json() as { kind?: string; spec?: QuerySpec; assumption?: string; model?: string; question?: string; options?: Array<{ label: string; spec: QuerySpec }>; reason?: string };
-    if (!response.ok) { const reason = response.status === 422 || response.status === 501 || response.status === 429 ? "couldn't plan a valid query" : body.reason ?? `HTTP ${response.status}`; throw new Error(reason); }
+    const contentType = response.headers.get("content-type") ?? "";
+    const rawBody = await response.text();
+    if (!response.ok) {
+      if (!contentType.toLowerCase().includes("application/json") || rawBody.trim().length === 0) throw new Error(`planner unreachable (HTTP ${response.status})`);
+      let errorBody: { reason?: string };
+      try { errorBody = JSON.parse(rawBody) as { reason?: string }; } catch { throw new Error(`planner unreachable (HTTP ${response.status})`); }
+      const reason = response.status === 422 || response.status === 501 || response.status === 429 ? "couldn't plan a valid query" : errorBody.reason ?? `HTTP ${response.status}`;
+      throw new Error(reason);
+    }
+    if (!contentType.toLowerCase().includes("application/json") || rawBody.trim().length === 0) throw new Error(`planner unreachable (HTTP ${response.status})`);
+    let body: { kind?: string; spec?: QuerySpec; assumption?: string; model?: string; question?: string; options?: Array<{ label: string; spec: QuerySpec }>; reason?: string };
+    try { body = JSON.parse(rawBody) as typeof body; } catch { throw new Error(`planner unreachable (HTTP ${response.status})`); }
     const origin = `Planned by LLM · ${body.model ?? "model"} · validated spec`;
     if (body.kind === "spec" && body.spec) { const query = chart.query(body.spec, { range: "visible", highlight: true, label: "Ask" }); const planned = finishQuery(body.spec, query, "Planned query", "the visible range", body.assumption ?? body.spec.assumption); if (planned.kind === "answer") renderAskAnswer(planned, origin); return; }
     if (body.kind === "clarify" && body.question && body.options) { renderAskClarification({ kind: "clarify", question: body.question, options: body.options }, origin); return; }
@@ -196,6 +208,6 @@ askButton.onclick = () => { void runAsk(); };
 askInput.onkeydown = (event) => { if (event.key === "Enter") runAsk(); };
 askClearButton.onclick = () => { chart.clearQuery(); askHelp.textContent = ""; askSpec.textContent = ""; askResults.replaceChildren(); };
 rangeButton.onclick = showRangeInsight;
-for (const phrase of ["close above sma 10", "biggest candle"]) { const example = document.createElement("button"); example.textContent = phrase; example.title = `Run: ${phrase}`; example.onclick = () => { askInput.value = phrase; void runAsk(); }; askExamples.append(example); }
+for (const phrase of askExamplePhrases) { const example = document.createElement("button"); example.textContent = phrase; example.title = `Run: ${phrase}`; example.onclick = () => { askInput.value = phrase; void runAsk(); }; askExamples.append(example); }
 loadStartedAt.set(symbol, Date.now());
 startChart();

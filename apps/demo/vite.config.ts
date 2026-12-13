@@ -16,6 +16,8 @@ export default defineConfig({
       "/stream": { target: "ws://localhost:8787", ws: true },
       "/history": "http://localhost:8787",
       "/chaos": "http://localhost:8787",
+      "/ask": "http://127.0.0.1:8787",
+      "/health": "http://127.0.0.1:8787",
     },
   },
 });
