@@ -11,8 +11,9 @@ export interface FeedOptions {
   now?: () => number;
   WebSocket?: WebSocketConstructor;
   fetch?: typeof fetch;
+  clientId?: string;
 }
-export interface FeedHandle { setSymbol(symbol: string): void; dispose(): void; resourceCount(): number; }
+export interface FeedHandle { setSymbol(symbol: string): void; dispose(): void; resourceCount(): number; clientId(): string; }
 export interface FeedSocket { readyState: number; onopen: (() => void) | null; onmessage: ((event: { data: string }) => void) | null; onclose: (() => void) | null; onerror: (() => void) | null; send(data: string): void; close(): void; }
 export interface WebSocketConstructor { new (url: string): FeedSocket; OPEN?: number; }
 
@@ -20,7 +21,7 @@ const OPEN = 1;
 
 /** Creates a reconnect-safe feed client; transport is injected so ordering and failure modes are testable. */
 export function createFeed(options: FeedOptions): FeedHandle {
-  const now = options.now ?? (() => Date.now()); const WebSocketImpl = options.WebSocket ?? globalThis.WebSocket as unknown as WebSocketConstructor; const fetchImpl = options.fetch ?? globalThis.fetch;
+  const now = options.now ?? (() => Date.now()); const WebSocketImpl = options.WebSocket ?? globalThis.WebSocket as unknown as WebSocketConstructor; const fetchImpl = options.fetch ?? globalThis.fetch; const clientId = options.clientId ?? `feed-${Math.random().toString(36).slice(2)}-${Date.now()}`;
   let symbol = options.symbol; let generation = 0; let socket: FeedSocket | null = null; let reconnectTimer: ReturnType<typeof setTimeout> | null = null; let watchdogTimer: ReturnType<typeof setTimeout> | null = null; let historyRetryTimer: ReturnType<typeof setTimeout> | null = null; let disposed = false; let attempts = 0; let lastSeq: number | undefined; let lastBarTime: number | undefined; let lastHistoryTime: number | undefined; let activeSource: FeedStatus["source"] = "sim"; let sourceLocked = false; let historyLoaded = false; let loadingHistory = false; let pendingTicks: FeedTick[] = []; let resourceCount = 0;
   const status = (value: FeedStatus): void => options.onStatus?.(value);
   const setActiveSource = (source: FeedStatus["source"]): void => { if (sourceLocked && source === "twelvedata") return; if (activeSource !== source) pendingTicks = []; activeSource = source; };
@@ -39,7 +40,7 @@ export function createFeed(options: FeedOptions): FeedHandle {
       attempts = 0;
       loadingHistory = true;
       pendingTicks = [];
-      socket?.send(JSON.stringify({ type: "subscribe", symbol }));
+      socket?.send(JSON.stringify({ type: "subscribe", symbol, clientId }));
       status({ state: "live", source: "sim", lastEventTime: lastBarTime });
       status({ state: "live", source: activeSource, symbol, message: "loading history…", lastEventTime: lastBarTime });
       void requestBackfill(currentGeneration, 0, historyLoaded ? now() : undefined);
@@ -49,7 +50,7 @@ export function createFeed(options: FeedOptions): FeedHandle {
       armWatchdog();
       try {
         const message = JSON.parse(event.data) as { type: string; symbol?: string; time?: number; price?: number; volume?: number; seq?: number; state?: FeedStatus["state"]; source?: FeedStatus["source"]; live?: boolean; reason?: string; t?: number };
-        if (message.type === "symbol-status" && message.symbol === symbol) { setActiveSource("twelvedata"); status({ state: message.live === false ? "stale" : "live", source: activeSource, symbol: message.symbol, live: message.live, reason: message.reason, message: loadingHistory ? "loading history…" : message.reason, lastEventTime: lastBarTime }); return; }
+        if (message.type === "symbol-status" && message.symbol !== undefined) { if (message.symbol === symbol) setActiveSource("twelvedata"); status({ state: message.live === false ? "stale" : "live", source: message.symbol === symbol ? activeSource : "twelvedata", symbol: message.symbol, live: message.live, reason: message.reason, message: message.symbol === symbol && loadingHistory ? "loading history…" : message.reason, lastEventTime: lastBarTime }); return; }
         if (message.type === "status") { setActiveSource(message.source ?? "sim"); status({ state: message.state ?? "live", source: activeSource, symbol: message.symbol, live: message.live, reason: message.reason, message: loadingHistory ? "loading history…" : message.reason, lastEventTime: lastBarTime }); return; }
         if (message.type !== "tick" || message.symbol !== symbol || message.time === undefined || message.price === undefined) return;
         if (message.source !== undefined && message.source !== activeSource) { status({ state: "live", source: activeSource, symbol, reason: `source mismatch: dropped ${message.source} tick`, stats: { sourceMismatch: 1 }, lastEventTime: lastBarTime }); return; }
@@ -70,7 +71,7 @@ export function createFeed(options: FeedOptions): FeedHandle {
   };
   const setSymbol = (nextSymbol: string): void => { if (nextSymbol === symbol) return; generation += 1; symbol = nextSymbol; lastSeq = undefined; lastHistoryTime = undefined; sourceLocked = false; activeSource = "sim"; historyLoaded = false; if (historyRetryTimer) clearTimeout(historyRetryTimer); historyRetryTimer = null; socket?.close(); connect(); };
   const dispose = (): void => { if (disposed) return; disposed = true; if (reconnectTimer) clearTimeout(reconnectTimer); if (historyRetryTimer) clearTimeout(historyRetryTimer); clearWatchdog(); socket?.close(); socket = null; resourceCount = 0; };
-  connect(); return { setSymbol, dispose, resourceCount: () => resourceCount };
+  connect(); return { setSymbol, dispose, resourceCount: () => resourceCount, clientId: () => clientId };
 }
 
 function formatUtcDate(time: number): string { return new Date(time).toISOString().replace("T", " ").slice(0, 19); }

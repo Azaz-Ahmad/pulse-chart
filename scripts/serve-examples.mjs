@@ -12,7 +12,8 @@ function safePath(urlPath) {
   try { decoded = decodeURIComponent(urlPath); } catch { return null; }
   const segments = decoded.split("/").filter(Boolean);
   if (segments.some((segment) => segment === "." || segment === ".." || segment.startsWith("."))) return null;
-  const candidate = resolve(repositoryRoot, normalize(decoded).replace(/^[/\\]+/, ""));
+  const route = decoded.startsWith("/lib/") ? `/packages/chart/dist/${decoded.slice("/lib/".length)}` : decoded;
+  const candidate = resolve(repositoryRoot, normalize(route).replace(/^[/\\]+/, ""));
   return allowedRoots.some((root) => candidate === root || relative(root, candidate) && !relative(root, candidate).startsWith("..")) ? candidate : null;
 }
 

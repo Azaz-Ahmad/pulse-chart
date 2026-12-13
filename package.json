@@ -2,6 +2,8 @@
   "name": "pulse-chart",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@12.28.0",
+  "engines": { "node": "20.x" },
   "scripts": {
     "build": "pnpm -r build",
     "build:lib": "pnpm --filter @pulse/chart build:lib",

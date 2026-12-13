@@ -6,6 +6,15 @@
 
 A lean, portable, framework-agnostic charting library for live candlestick data, honest gaps, and deterministic chart evidence.
 
+## Live demo
+
+Production demo: https://<your-service>.onrender.com
+
+- [Examples](https://<your-service>.onrender.com/examples/)
+- [Browser benchmark](https://<your-service>.onrender.com/benchmarks/browser.html)
+
+The free Render instance sleeps after 15 minutes of inactivity; the first load can take about 50 seconds. Locally, run `pnpm install`, copy `.env.example` to `.env`, and use `pnpm dev`.
+
 ![Screenshot placeholder](docs/screenshot-placeholder.png)
 
 ## Features

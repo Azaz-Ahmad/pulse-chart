@@ -50,10 +50,10 @@ function connectFeed(): void {
     symbol,
     onTick: (event) => { const { symbol: _eventSymbol, ...tick } = event; chart.pushUpdate(tick); },
     onStatus: (status) => {
+      if (status.symbol && status.live !== undefined) { symbolAvailability.set(status.symbol, { live: status.live, reason: status.reason }); updateSymbolButtons(); }
       if (status.symbol && status.symbol !== symbol) return;
       if (historyLoaded && currentStatus.source === "twelvedata" && status.source === "sim") return;
       currentStatus = status;
-      if (status.symbol && status.live !== undefined) { symbolAvailability.set(status.symbol, { live: status.live, reason: status.reason }); updateSymbolButtons(); }
       chart.setFeedStatus(status);
       if (status.message?.startsWith("history unavailable") && development && fallbackGeneration !== generation) {
         fallbackGeneration = generation;
@@ -109,7 +109,7 @@ function formatLocalTime(time: number): string { return new Date(time).toLocaleT
 function group(label: string, parent: HTMLElement = toolbar): HTMLElement { const element = document.createElement("div"); element.className = "toolbar-group"; element.setAttribute("aria-label", label); parent.append(element); return element; }
 function button(parent: HTMLElement, label: string, action: () => void): void { const element = document.createElement("button"); element.textContent = label; element.onclick = action; parent.append(element); }
 function isRejected(result: UpdateResult): boolean { return result.kind === "duplicate" || result.kind === "obsolete-rejected" || result.kind === "stale-rejected"; }
-async function chaos(action: string, n?: number): Promise<void> { if (offline) { log(`${action} queued in offline mode`); return; } try { await fetch("/chaos", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, symbol, n }) }); log(`${action} queued`); } catch { log(`${action} unavailable`); } }
+async function chaos(action: string, n?: number): Promise<void> { if (offline) { log(`${action} queued in offline mode`); return; } try { await fetch("/chaos", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, symbol, n, clientId: feed?.clientId() }) }); log(`${action} queued`); } catch { log(`${action} unavailable`); } }
 
 const timeframe = group("Timeframe"); button(timeframe, "1m", () => chart.setTimeframe("1m")); button(timeframe, "5m", () => chart.setTimeframe("5m")); button(timeframe, "15m", () => chart.setTimeframe("15m")); button(timeframe, "1h", () => chart.setTimeframe("1h"));
 const indicators = group("Indicators"); button(indicators, "SMA10", () => chart.setIndicators([{ type: "sma", period: 10, color: "#f4c95d" }])); button(indicators, "EMA20", () => chart.setIndicators([{ type: "ema", period: 20, color: "#a78bfa" }]));

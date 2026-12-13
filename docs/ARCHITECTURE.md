@@ -16,3 +16,7 @@ Time-based slots keep missing intervals visible as honest gaps. Update results d
 ## Porting to Flutter
 
 The core modules can map to Dart without browser APIs. The RenderModel maps to a `CustomPainter` display list, and normalized gestures map to `GestureDetector` callbacks. The chart DOM adapter is replaced by Flutter lifecycle and layout code.
+
+## Deployment
+
+Render runs one Node web service for the demo, static examples, chart library, history API, and WebSocket stream on a single origin. The Twelve Data key is read only from the server environment and is never served to browsers. History requests are limited to 30 per IP per minute and WebSocket clients to 50 per process.
