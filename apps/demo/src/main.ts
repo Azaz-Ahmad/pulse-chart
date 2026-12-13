@@ -24,7 +24,7 @@ function startChart(): void {
   chart.subscribe("stats", (value) => updateStats(value));
   chart.subscribe("update", (value) => { const result = value as UpdateResult; if (!isRejected(result)) lastUpdateAt = Date.now(); updateStats(); });
   chart.subscribe("gap", () => chart.markDataHealth({ time: Date.now(), kind: "gap", detail: "missing interval" }));
-  if (offline) { chart.setHistory(simulator.history(2_000)); currentStatus = { state: "live", source: "sim", lastEventTime: Date.now() }; chart.setFeedStatus(currentStatus); }
+  if (offline) { chart.setHistory(simulator.history(2_000)); currentStatus = { state: "live", source: "sim", reason: "offline mode", lastEventTime: Date.now() }; chart.setFeedStatus(currentStatus); }
   else connectFeed();
 }
 
@@ -37,7 +37,8 @@ function connectFeed(): void {
 function updateStats(value?: unknown): void {
   const stats = value as { bars?: number; duplicatesDropped?: number; lateFixes?: number; staleRejected?: number; obsoleteRejected?: number; gaps?: unknown[] } | undefined;
   const snapshot = chart.getSnapshot(); const range = chart.getVisibleRange();
-  const rows: Array<[string, string]> = [["Bars", String(stats?.bars ?? snapshot.bars.length)], ["Duplicates dropped", String(stats?.duplicatesDropped ?? 0)], ["Late fixes", String(stats?.lateFixes ?? 0)], ["Stale rejected", String(stats?.staleRejected ?? 0)], ["Obsolete rejected", String(stats?.obsoleteRejected ?? 0)], ["Gaps", String(stats?.gaps?.length ?? 0)], ["Last update", lastUpdateAt ? `${Math.floor((Date.now() - lastUpdateAt) / 1000)}s ago` : "—"], ["Status", currentStatus.message ?? currentStatus.state], ["Resource count", String(chart.resourceCount())], ["Visible range", snapshot.bars.length ? `${formatLocalTime(range.from)}–${formatLocalTime(range.to)}` : "—"]];
+  const source = currentStatus.source === "twelvedata" ? "Twelve Data" : `Simulated${currentStatus.reason ? ` (${currentStatus.reason})` : ""}`;
+  const rows: Array<[string, string]> = [["Source", source], ["Bars", String(stats?.bars ?? snapshot.bars.length)], ["Duplicates dropped", String(stats?.duplicatesDropped ?? 0)], ["Late fixes", String(stats?.lateFixes ?? 0)], ["Stale rejected", String(stats?.staleRejected ?? 0)], ["Obsolete rejected", String(stats?.obsoleteRejected ?? 0)], ["Gaps", String(stats?.gaps?.length ?? 0)], ["Last update", lastUpdateAt ? `${Math.floor((Date.now() - lastUpdateAt) / 1000)}s ago` : "—"], ["Status", currentStatus.message ?? currentStatus.state], ["Resource count", String(chart.resourceCount())], ["Visible range", snapshot.bars.length ? `${formatLocalTime(range.from)}–${formatLocalTime(range.to)}` : "—"]];
   statsTable.replaceChildren(...rows.map(([label, result]) => { const row = document.createElement("tr"); const name = document.createElement("td"); const valueCell = document.createElement("td"); name.textContent = label; valueCell.textContent = result; row.append(name, valueCell); return row; }));
 }
 

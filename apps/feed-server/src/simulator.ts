@@ -1,9 +1,37 @@
 import type { Bar, Tick } from "@pulse/core";
 
 export class ServerSimulator {
-  private seed = 19;
-  private readonly prices = new Map<string, number>();
-  public tick(symbol: string, time = Date.now(), seq = 0): Tick { const price = Math.max(1, (this.prices.get(symbol) ?? 100) + (this.random() - 0.5) * 0.8); this.prices.set(symbol, price); return { time, price, volume: 1, seq }; }
-  public history(symbol: string, count: number, before = Date.now(), intervalMs = 60_000): Bar[] { const bars: Bar[] = []; for (let index = count; index > 0; index -= 1) { const tick = this.tick(symbol, before - index * intervalMs, index); bars.push({ time: tick.time, open: tick.price - 0.2, high: tick.price + 0.3, low: tick.price - 0.3, close: tick.price, ...(tick.volume === undefined ? {} : { volume: tick.volume }) }); } return bars; }
-  private random(): number { this.seed = (this.seed * 1_103_515_245 + 12_345) & 0x7fffffff; return this.seed / 0x7fffffff; }
+  private readonly states = new Map<string, { seed: number; close: number; time: number }>();
+  public tick(symbol: string, time = Date.now(), seq = 0): Tick {
+    const state = this.states.get(symbol) ?? this.createState(symbol);
+    const bar = this.nextBar(state, time);
+    this.states.set(symbol, state);
+    return { time: bar.time, price: bar.close, volume: 1, seq };
+  }
+
+  public history(symbol: string, count: number, before = Date.now(), intervalMs = 60_000): Bar[] {
+    const state = this.createState(symbol);
+    const start = before - Math.max(0, count - 1) * intervalMs;
+    const bars: Bar[] = [];
+    for (let time = start; time <= before; time += intervalMs) bars.push(this.nextBar(state, time));
+    this.states.set(symbol, state);
+    return bars;
+  }
+
+  private createState(symbol: string): { seed: number; close: number; time: number } {
+    let seed = 19;
+    for (const character of symbol) seed = (seed * 31 + character.charCodeAt(0)) & 0x7fffffff;
+    return { seed, close: 100, time: 0 };
+  }
+
+  private nextBar(state: { seed: number; close: number; time: number }, time: number): Bar {
+    const open = Math.max(1, state.close + (this.random(state) - 0.5) * 0.08);
+    const close = Math.max(1, open + (this.random(state) - 0.5) * 1.2);
+    const wick = Math.abs(this.random(state) - 0.5) * 0.35 + 0.04;
+    state.close = close;
+    state.time = time;
+    return { time, open, high: Math.max(open, close) + wick, low: Math.min(open, close) - wick, close, volume: 1 };
+  }
+
+  private random(state: { seed: number }): number { state.seed = (state.seed * 1_103_515_245 + 12_345) & 0x7fffffff; return state.seed / 0x7fffffff; }
 }
