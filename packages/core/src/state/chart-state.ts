@@ -9,6 +9,8 @@ export interface ChartOptions { symbol: string; baseInterval: Interval; interval
 export interface IndicatorConfig { type: "sma" | "ema"; period: number; color?: string; }
 export interface Annotation { t: number; kind: "marker" | "band"; label?: string; color?: string; }
 export interface CrosshairState { x: number; y: number; time?: number; bar?: Bar; indicators?: Record<string, number | null>; }
+export interface FeedStatus { state: "live" | "reconnecting" | "disconnected" | "stale"; source: "twelvedata" | "sim"; lastEventTime?: number | undefined; stats?: Record<string, number>; }
+export interface DataHealthMarker { time: number; kind: "reconnect" | "backfill" | "gap"; detail?: string; }
 export type DirtyFlags = Set<"data" | "viewport" | "overlay">;
 
 /** Owns chart data and presentation state so renderers remain stateless and portable. */
@@ -21,6 +23,8 @@ export class ChartState {
   public crosshair: CrosshairState | null = null;
   public lastUpdateTime = 0;
   public disconnected = false;
+  public feedStatus: FeedStatus = { state: "disconnected", source: "sim" };
+  public dataHealth: DataHealthMarker[] = [];
   public detachedAppended = 0;
   private historyPending = false;
   public readonly dirty: DirtyFlags = new Set(["data", "viewport", "overlay"]);
@@ -45,6 +49,8 @@ export class ChartState {
   public setSize(width: number, height: number): void { this.viewport.resize(width, height); this.mark("viewport"); }
   public setCrosshair(position: CrosshairState | null): void { this.crosshair = position && { ...position }; this.mark("overlay"); }
   public setLastUpdateTime(time: number, connected = true): void { this.lastUpdateTime = time; this.disconnected = !connected; this.mark("overlay"); }
+  public setFeedStatus(status: FeedStatus): void { this.feedStatus = { ...status }; this.lastUpdateTime = status.lastEventTime ?? this.lastUpdateTime; this.disconnected = status.state === "disconnected" || status.state === "stale"; this.mark("overlay"); }
+  public addDataHealth(marker: DataHealthMarker): void { this.dataHealth.push({ ...marker }); if (this.dataHealth.length > 100) this.dataHealth.shift(); this.mark("overlay"); }
   public goLive(): void { this.viewport.goLive(); this.refreshRightEdge(); this.detachedAppended = 0; this.mark("viewport", "overlay"); }
   public historyRequest(count = 200): { before: number; count: number } | null { const oldest = this.store.read()[0]; const range = this.viewport.time.visibleTimeRange(); if (!oldest || this.historyPending || range.from > oldest.time + 50 * intervalMs(this.options.interval)) return null; this.historyPending = true; return { before: oldest.time, count }; }
   public clearHistoryRequest(): void { this.historyPending = false; }

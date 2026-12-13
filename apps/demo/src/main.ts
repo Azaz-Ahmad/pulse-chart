@@ -1,5 +1,5 @@
-import { createChart, type ChartApi } from "@pulse/chart";
-import type { Bar, Tick, UpdateResult } from "@pulse/chart";
+import { createChart, type ChartApi, type FeedStatus, type Tick, type UpdateResult } from "@pulse/chart";
+import { createFeed, type FeedHandle } from "@pulse/feed";
 import { FeedSimulator } from "./feed/simulator.js";
 import "./styles.css";
 
@@ -8,50 +8,46 @@ const chartHost = document.querySelector<HTMLElement>("#chart-host")!;
 const statsTable = document.querySelector<HTMLTableSectionElement>("#stats-table")!;
 const chaosLog = document.querySelector<HTMLOListElement>("#chaos-log")!;
 const simulator = new FeedSimulator();
-let feedTime = Date.now();
+const offline = new URLSearchParams(location.search).has("offline");
+const feedUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/stream`;
+let symbol = "BTC/USD";
 let generation = 0;
-let symbol = "DEMO";
-let disconnectedUntil = 0;
+let feed: FeedHandle | null = null;
+let chart: ChartApi;
 let lastUpdateAt = 0;
-let chart = createDemoChart();
 
-function createDemoChart(): ChartApi {
-  const instance = createChart(chartHost, { symbol, baseInterval: "1m", precision: 2, theme: "dark" });
-  generation = instance.setSeries({ symbol, baseInterval: "1m", precision: 2 });
-  instance.setHistory(simulator.history(2_000, feedTime));
-  instance.subscribe("stats", (value) => updateStats(value as ReturnType<ChartApi["getSnapshot"]> & { bars: number }));
-  instance.subscribe("update", (value) => { const result = value as UpdateResult; if (result.kind !== "duplicate" && result.kind !== "obsolete-rejected" && result.kind !== "stale-rejected") lastUpdateAt = Date.now(); updateStats(); });
-  instance.subscribe("needHistory", (value) => { const request = value as { before: number; count: number }; const older = simulator.history(request.count, request.before - 60_000); instance.prependHistory(older); log(`backfilled ${older.length} bars`); });
-  return instance;
+function startChart(): void {
+  chart = createChart(chartHost, { symbol, baseInterval: "1m", precision: 2, theme: "dark" });
+  generation = chart.setSeries({ symbol, baseInterval: "1m", precision: 2 });
+  chart.subscribe("stats", (value) => updateStats(value));
+  chart.subscribe("update", (value) => { const result = value as UpdateResult; if (!isRejected(result)) lastUpdateAt = Date.now(); updateStats(); });
+  chart.subscribe("gap", () => chart.markDataHealth({ time: Date.now(), kind: "gap", detail: "missing interval" }));
+  if (offline) { chart.setHistory(simulator.history(2_000)); chart.setFeedStatus({ state: "live", source: "sim", lastEventTime: Date.now() }); }
+  else connectFeed();
+}
+
+function connectFeed(): void {
+  feed?.dispose();
+  feed = createFeed({ url: feedUrl, symbol, onTick: (tick) => { chart.pushUpdate(tick); }, onStatus: (status) => { chart.setFeedStatus(status); updateStats(); }, onBackfill: (bars, backfillGeneration) => { if (backfillGeneration === generation) { const added = chart.fillGap(bars); chart.markDataHealth({ time: Date.now(), kind: "backfill", detail: `${added} bars` }); log(`backfilled ${added} bars`); } } });
 }
 
 function updateStats(value?: unknown): void {
-  const stats = (value && typeof value === "object" ? value : undefined) as { bars?: number; duplicatesDropped?: number; lateFixes?: number; staleRejected?: number; obsoleteRejected?: number; gaps?: unknown[] } | undefined;
-  const snapshot = chart.getSnapshot();
-  const rows: Array<[string, string]> = [["Bars", String(stats?.bars ?? snapshot.bars.length)], ["Duplicates dropped", String(stats?.duplicatesDropped ?? 0)], ["Late fixes", String(stats?.lateFixes ?? 0)], ["Stale rejected", String(stats?.staleRejected ?? 0)], ["Obsolete rejected", String(stats?.obsoleteRejected ?? 0)], ["Gaps", String(stats?.gaps?.length ?? 0)], ["Last update", lastUpdateAt ? `${Math.floor((Date.now() - lastUpdateAt) / 1000)}s ago` : "—"], ["Resource count", String(chart.resourceCount())], ["Range", `${new Date(chart.getVisibleRange().from).toISOString().slice(11, 16)}–${new Date(chart.getVisibleRange().to).toISOString().slice(11, 16)}`]];
-  statsTable.replaceChildren(...rows.map(([label, result]) => { const row = document.createElement("tr"); row.innerHTML = `<td>${label}</td><td>${result}</td>`; return row; }));
+  const stats = value as { bars?: number; duplicatesDropped?: number; lateFixes?: number; staleRejected?: number; obsoleteRejected?: number; gaps?: unknown[] } | undefined;
+  const snapshot = chart.getSnapshot(); const range = chart.getVisibleRange();
+  const rows: Array<[string, string]> = [["Bars", String(stats?.bars ?? snapshot.bars.length)], ["Duplicates dropped", String(stats?.duplicatesDropped ?? 0)], ["Late fixes", String(stats?.lateFixes ?? 0)], ["Stale rejected", String(stats?.staleRejected ?? 0)], ["Obsolete rejected", String(stats?.obsoleteRejected ?? 0)], ["Gaps", String(stats?.gaps?.length ?? 0)], ["Last update", lastUpdateAt ? `${Math.floor((Date.now() - lastUpdateAt) / 1000)}s ago` : "—"], ["Resource count", String(chart.resourceCount())], ["Visible range", `${new Date(range.from).toISOString().slice(11, 16)}–${new Date(range.to).toISOString().slice(11, 16)}`]];
+  statsTable.replaceChildren(...rows.map(([label, result]) => { const row = document.createElement("tr"); const name = document.createElement("td"); const valueCell = document.createElement("td"); name.textContent = label; valueCell.textContent = result; row.append(name, valueCell); return row; }));
 }
 
 function log(message: string): void { const item = document.createElement("li"); item.textContent = message; chaosLog.prepend(item); while (chaosLog.children.length > 8) chaosLog.lastElementChild?.remove(); }
-function button(group: HTMLElement, label: string, action: () => void): void { const element = document.createElement("button"); element.textContent = label; element.onclick = action; group.append(element); }
 function group(label: string): HTMLElement { const element = document.createElement("div"); element.className = "toolbar-group"; element.setAttribute("aria-label", label); toolbar.append(element); return element; }
-function pushTick(tick: Tick, selectedGeneration = generation): UpdateResult { return chart.pushUpdate({ ...tick, generation: selectedGeneration }); }
-function resultLog(result: UpdateResult, success: string): void { log(result.kind === "duplicate" ? "duplicate dropped" : result.kind === "obsolete-rejected" ? "obsolete update rejected" : success); }
+function button(parent: HTMLElement, label: string, action: () => void): void { const element = document.createElement("button"); element.textContent = label; element.onclick = action; parent.append(element); }
+function isRejected(result: UpdateResult): boolean { return result.kind === "duplicate" || result.kind === "obsolete-rejected" || result.kind === "stale-rejected"; }
+async function chaos(action: string, n?: number): Promise<void> { if (offline) { log(`${action} queued in offline mode`); return; } try { await fetch("/chaos", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, symbol, n }) }); log(`${action} queued`); } catch { log(`${action} unavailable`); } }
 
 const timeframe = group("Timeframe"); button(timeframe, "1m", () => chart.setTimeframe("1m")); button(timeframe, "5m", () => chart.setTimeframe("5m")); button(timeframe, "15m", () => chart.setTimeframe("15m")); button(timeframe, "1h", () => chart.setTimeframe("1h"));
 const indicators = group("Indicators"); button(indicators, "SMA10", () => chart.setIndicators([{ type: "sma", period: 10, color: "#f4c95d" }])); button(indicators, "EMA20", () => chart.setIndicators([{ type: "ema", period: 20, color: "#a78bfa" }]));
-const live = group("Live"); button(live, "Go live", () => chart.goLive()); button(live, "Dark / light", () => { const nextTheme = document.documentElement.dataset.theme === "light" ? "dark" : "light"; document.documentElement.dataset.theme = nextTheme; chart.applyOptions({ theme: nextTheme }); });
-const chaos = group("Chaos");
-button(chaos, "Duplicate", () => { const tick = simulator.nextTick(feedTime); const first = pushTick(tick); const second = pushTick(tick); resultLog(second, `first ${first.kind}; duplicate dropped`); });
-button(chaos, "Late tick", () => { const result = pushTick(simulator.nextTick(feedTime - 5 * 60_000)); resultLog(result, `late tick ${result.kind}`); });
-button(chaos, "Out-of-order burst", () => { let inserted = 0; for (let index = 0; index < 5; index += 1) { const result = pushTick(simulator.nextTick(feedTime - (index + 1) * 60_000)); if (result.kind === "inserted" || result.kind === "updated") inserted += 1; } log(`out-of-order burst ${inserted} fixes`); });
-const skipInput = document.createElement("input"); skipInput.type = "number"; skipInput.min = "1"; skipInput.value = "3"; skipInput.title = "Intervals to skip"; chaos.append(skipInput); button(chaos, "Skip N intervals", () => { const count = Math.max(1, Number(skipInput.value) || 1); feedTime += count * 60_000; const result = pushTick(simulator.nextTick(feedTime)); resultLog(result, `gap ${count} bars`); });
-button(chaos, "Disconnect 10s", () => { disconnectedUntil = Date.now() + 10_000; chart.setConnectionStatus(false); log("disconnected for 10s"); });
-button(chaos, "Reconnect / backfill", () => reconnect());
-button(chaos, "Switch symbol", () => { const oldGeneration = generation; const oldTick = simulator.nextTick(feedTime); symbol = symbol === "DEMO" ? "ALT" : "DEMO"; generation = chart.setSeries({ symbol, baseInterval: "1m", precision: 2 }); chart.setHistory(simulator.history(100, feedTime)); const result = pushTick(oldTick, oldGeneration); resultLog(result, "symbol switched; old-generation event rejected"); });
-button(chaos, "Burst 50", () => { let accepted = 0; for (let index = 0; index < 50; index += 1) { feedTime += 60_000; const result = pushTick(simulator.nextTick(feedTime)); if (result.kind === "appended" || result.kind === "updated") accepted += 1; } log(`burst 50: ${accepted} accepted`); });
-const lifecycle = group("Lifecycle"); button(lifecycle, "Mobile view", () => { chartHost.classList.toggle("mobile-preview"); chart.resize(); }); button(lifecycle, "Destroy ×20", () => { const before = chart.resourceCount(); chart.destroy(); for (let index = 0; index < 20; index += 1) chart = createDemoChart(); const after = chart.resourceCount(); log(`destroy ×20: resources ${before} → ${after}`); });
+const live = group("Live"); button(live, "Go live", () => chart.goLive()); button(live, "Dark / light", () => { const next = document.documentElement.dataset.theme === "light" ? "dark" : "light"; document.documentElement.dataset.theme = next; chart.applyOptions({ theme: next }); });
+const chaosGroup = group("Chaos"); button(chaosGroup, "Duplicate", () => void chaos("duplicate")); button(chaosGroup, "Late tick", () => void chaos("out-of-order", 1)); button(chaosGroup, "Out-of-order burst", () => void chaos("out-of-order", 5)); const skip = document.createElement("input"); skip.type = "number"; skip.min = "1"; skip.value = "3"; skip.title = "Skipped intervals"; chaosGroup.append(skip); button(chaosGroup, "Skip N intervals", () => void chaos("gap", Number(skip.value) || 3)); button(chaosGroup, "Disconnect 10s → reconnect", () => void chaos("disconnect", 10)); button(chaosGroup, "Burst 50", () => void chaos("burst", 50));
+const lifecycle = group("Lifecycle"); button(lifecycle, "Switch symbol", () => { symbol = symbol === "BTC/USD" ? "ETH/USD" : "BTC/USD"; generation = chart.setSeries({ symbol, baseInterval: "1m", precision: 2 }); feed?.setSymbol(symbol); chart.markDataHealth({ time: Date.now(), kind: "reconnect", detail: `switched to ${symbol}` }); log(`switched symbol to ${symbol}`); }); button(lifecycle, "Mobile view", () => { chartHost.classList.toggle("mobile-preview"); chart.resize(); }); button(lifecycle, "Destroy ×20", () => { const before = chart.resourceCount(); feed?.dispose(); chart.destroy(); for (let index = 0; index < 20; index += 1) { chart = createChart(chartHost, { symbol, baseInterval: "1m", precision: 2 }); chart.destroy(); } startChart(); log(`destroy ×20: resources ${before} → ${chart.resourceCount()}`); });
 
-function reconnect(): void { const count = 10; const backfill = simulator.history(count, feedTime); const added = chart.fillGap(backfill); chart.setConnectionStatus(true); disconnectedUntil = 0; log(`backfilled ${added} bars`); }
-setInterval(() => { if (disconnectedUntil > 0) { if (Date.now() >= disconnectedUntil) reconnect(); return; } feedTime += 60_000; pushTick(simulator.nextTick(feedTime)); updateStats(); }, 1_000);
-updateStats();
+startChart();

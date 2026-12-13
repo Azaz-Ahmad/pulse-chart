@@ -1,0 +1,10 @@
+{
+  "name": "@pulse/feed",
+  "version": "0.0.0",
+  "type": "module",
+  "private": true,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "dependencies": { "@pulse/core": "workspace:*" },
+  "scripts": { "build": "tsc -p tsconfig.json", "test": "vitest run tests" }
+}

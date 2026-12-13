@@ -1,0 +1,8 @@
+{
+  "name": "@pulse/feed-server",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "node dist/server.js", "build": "tsc -p tsconfig.json" },
+  "dependencies": { "@pulse/core": "workspace:*", "dotenv": "^16.4.7", "ws": "^8.18.0" },
+  "devDependencies": { "@types/node": "^22.10.2", "@types/ws": "^8.5.13" }
+}

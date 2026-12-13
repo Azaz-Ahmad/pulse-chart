@@ -5,6 +5,6 @@
   "private": true,
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "dependencies": { "@pulse/core": "workspace:*", "@pulse/renderer-canvas": "workspace:*" },
+  "dependencies": { "@pulse/core": "workspace:*", "@pulse/feed": "workspace:*", "@pulse/renderer-canvas": "workspace:*" },
   "scripts": { "build": "tsc -p tsconfig.json" }
 }

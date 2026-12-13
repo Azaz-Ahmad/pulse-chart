@@ -13,9 +13,10 @@
     "skipLibCheck": true,
     "baseUrl": ".",
     "paths": {
-      "@pulse/core": ["packages/core/src/index.ts"],
-      "@pulse/renderer-canvas": ["packages/renderer-canvas/src/index.ts"],
-      "@pulse/chart": ["packages/chart/src/index.ts"]
+      "@pulse/core": ["packages/core/dist/index.d.ts"],
+      "@pulse/feed": ["packages/feed/dist/index.d.ts"],
+      "@pulse/renderer-canvas": ["packages/renderer-canvas/dist/index.d.ts"],
+      "@pulse/chart": ["packages/chart/dist/index.d.ts"]
     }
   }
 }

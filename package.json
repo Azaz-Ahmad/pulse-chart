@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "pnpm -r build",
-    "dev": "pnpm --filter @pulse/demo dev",
+    "dev": "node scripts/dev.mjs",
     "test": "vitest run",
     "typecheck": "tsc -b"
   },

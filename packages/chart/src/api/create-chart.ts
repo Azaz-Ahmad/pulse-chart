@@ -23,6 +23,8 @@ export function createChart(container: HTMLElement, options: ChartCreationOption
   const api: ChartApi = {
     setSeries(value) { ensureAlive(); const generation = state.setSeries(value); scheduler.schedule(); return generation; },
     applyOptions(value) { ensureAlive(); state.applyOptions(value); scheduler.schedule(); },
+    setFeedStatus(value) { ensureAlive(); state.setFeedStatus(value); scheduler.schedule(); },
+    markDataHealth(value) { ensureAlive(); state.addDataHealth(value); scheduler.schedule(); },
     setHistory(value) { ensureAlive(); state.setHistory(value); state.setLastUpdateTime(Date.now()); notifyUpdate({ kind: "updated", index: -1 }); },
     prependHistory(value) { ensureAlive(); const result = state.prependHistory(value); scheduler.schedule(); return result; },
     fillGap(value) { ensureAlive(); const added = state.fillGap(value); state.setLastUpdateTime(Date.now()); emit("stats", state.store.stats()); scheduler.schedule(); return added; },

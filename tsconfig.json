@@ -1,4 +1,4 @@
 {
   "files": [],
-  "references": [{ "path": "./packages/core" }, { "path": "./packages/renderer-canvas" }, { "path": "./packages/chart" }, { "path": "./apps/demo" }]
+  "references": [{ "path": "./packages/core" }, { "path": "./packages/feed" }, { "path": "./packages/renderer-canvas" }, { "path": "./packages/chart" }, { "path": "./apps/feed-server" }, { "path": "./apps/demo" }]
 }

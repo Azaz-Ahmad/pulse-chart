@@ -1,10 +1,12 @@
-import type { Annotation, Bar, IndicatorConfig, Interval, Tick, UpdateResult } from "@pulse/core";
+import type { Annotation, Bar, DataHealthMarker, FeedStatus, IndicatorConfig, Interval, Tick, UpdateResult } from "@pulse/core";
 
 export type ChartEvent = "update" | "viewport" | "crosshair" | "stats" | "gap" | "needHistory";
 export interface ChartCreationOptions { symbol?: string; baseInterval?: Interval; interval?: Interval; precision?: number; theme?: "dark" | "light"; }
 export interface ChartSnapshot { version: number; symbol: string; interval: Interval; bars: readonly Bar[]; }
 export interface ChartApi {
   applyOptions(options: Partial<Pick<ChartCreationOptions, "theme" | "precision" | "interval">>): void;
+  setFeedStatus(status: FeedStatus): void;
+  markDataHealth(marker: DataHealthMarker): void;
   setSeries(options: { symbol: string; baseInterval: Interval; precision: number }): number;
   setHistory(bars: readonly Bar[]): void;
   prependHistory(bars: readonly Bar[]): { added: number; oldestTime?: number };
