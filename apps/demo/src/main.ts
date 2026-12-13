@@ -122,19 +122,20 @@ function updateStats(value?: unknown): void {
   checkLabAction();
 }
 
-function renderAskPipeline(completed: number, planningSkipped = false): void {
+function renderAskPipeline(completed: number, planningSkipped = false, model?: string): void {
+  if (completed >= 4) { const summary = document.createElement("div"); summary.className = "ask-pipeline-summary"; summary.textContent = `✓ Understood · ${planningSkipped ? "Plan skipped" : `✓ Planned (${model ?? "model"})`} · ✓ Validated · ✓ Computed`; askResults.replaceChildren(summary); return; }
   const pipeline = document.createElement("ol"); pipeline.className = "ask-pipeline"; pipeline.setAttribute("aria-label", "Ask progress");
   for (const [index, label] of ["Understand", "Plan", "Validate", "Compute"].entries()) { const done = index < completed && !(planningSkipped && index === 1); const item = document.createElement("li"); item.className = done ? "complete" : index === completed ? "current" : planningSkipped && index === 1 ? "skipped" : ""; item.textContent = done ? `${label} ✓` : index === 1 && planningSkipped ? `${label} skipped` : label; pipeline.append(item); }
   askResults.replaceChildren(pipeline);
 }
 
 function renderAskAnswer(result: Extract<AskResult, { kind: "answer" }>, origin: string, question: string): void {
-  renderAskPipeline(4, origin === "Rule-based");
+  renderAskPipeline(4, origin === "Rule-based", origin.match(/Planned by LLM · (.+?) · validated/)?.[1]);
   const query = chart.query(result.spec, { range: "visible", highlight: true });
   const valuesByTime = new Map(query.matches.map((match) => [match.t, match.values]));
   const matchCount = Number(result.facts.find((fact) => fact.label === "Matches")?.value ?? query.counts.matched);
   const hero = document.createElement("div"); hero.className = "ask-hero";
-  const heading = document.createElement("strong"); heading.textContent = matchCount === 0 ? zeroMatchTitle(result) : heroTitle(result, valuesByTime);
+  const heading = document.createElement("strong"); if (matchCount === 0) heading.textContent = zeroMatchTitle(result); else appendHeroHeading(heading, result, valuesByTime);
   const sentence = document.createElement("p"); sentence.textContent = result.text;
   hero.append(heading, sentence);
   const kpis = document.createElement("div"); kpis.className = "ask-kpis";
@@ -154,11 +155,12 @@ function renderAskAnswer(result: Extract<AskResult, { kind: "answer" }>, origin:
   const copy = document.createElement("button"); copy.type = "button"; copy.textContent = "Copy spec"; copy.onclick = () => { void copySpec(JSON.stringify(result.spec, null, 2), copy); }; actions.append(jump, view, copy);
   const footer = document.createElement("div"); footer.className = "ask-footer-chips"; footer.append(chip(origin), chip("forming candle excluded")); if (result.spec.assumption) footer.append(chip(`ⓘ ${result.spec.assumption}`));
   askResults.replaceChildren(hero, kpis, strip, evidence, actions, footer); if (result.suggestions?.length) appendSuggestions(result.suggestions);
-  askHelp.textContent = result.text;
+  updateAskClear();
 }
 
 function chip(text: string): HTMLSpanElement { const element = document.createElement("span"); element.className = "ask-chip"; element.textContent = text; return element; }
-function heroTitle(result: Extract<AskResult, { kind: "answer" }>, valuesByTime: Map<number, Record<string, number>>): string { const match = result.evidence[0]; if (match === undefined) return result.text.split(":")[0] ?? "Result"; const value = matchValue(result, 0, valuesByTime); return `${result.text.split(":")[0] ?? "Result"}  ${value} · ${formatLocalTime(match)}`; }
+function appendHeroHeading(heading: HTMLElement, result: Extract<AskResult, { kind: "answer" }>, valuesByTime: Map<number, Record<string, number>>): void { const match = result.evidence[0]; if (match === undefined) { heading.textContent = result.text.split(":")[0] ?? "Result"; return; } const values = valuesByTime.get(match); const value = matchValue(result, 0, valuesByTime); heading.append(document.createTextNode(`${heroLabel(result)}  `)); const number = document.createElement("span"); number.textContent = value; number.className = values?.change_pct !== undefined ? values.change_pct < 0 ? "ask-number-negative" : values.change_pct > 0 ? "ask-number-positive" : "" : result.spec.kind === "extreme" && result.spec.metric === "down_move" ? "ask-number-negative" : ""; heading.append(number, document.createTextNode(` · ${formatLocalTime(match)}`)); }
+function heroLabel(result: Extract<AskResult, { kind: "answer" }>): string { if (result.spec.kind === "extreme") { if (result.spec.metric === "down_move") return "Largest red candle"; if (result.spec.metric === "up_move") return "Largest green candle"; if (result.spec.metric === "range") return "Largest candle"; } return result.text.split(":")[0] ?? "Result"; }
 function zeroMatchTitle(result: Extract<AskResult, { kind: "answer" }>): string { if (result.spec.kind === "filter") { const condition = result.spec.conditions[0]; if (condition?.field === "change_pct") return `No ${condition.op === "<" ? "drops" : "rises"} ${Math.abs(Number(condition.ref))}%`; } return "No matches in view"; }
 function matchValue(result: Extract<AskResult, { kind: "answer" }>, index: number, valuesByTime: Map<number, Record<string, number>>): string { const time = result.evidence[index]; const fact = result.spec.kind === "sequence" ? `streak ${result.spec.then.min}` : undefined; if (fact) return fact; const values = time === undefined ? undefined : valuesByTime.get(time); if (values?.change_pct !== undefined) return `${values.change_pct >= 0 ? "+" : ""}${values.change_pct.toFixed(2)}%`; if (values?.metric !== undefined) return values.metric.toLocaleString(undefined, { maximumFractionDigits: 5 }); if (values?.close !== undefined) return values.close.toLocaleString(undefined, { maximumFractionDigits: 5 }); return `#${index + 1}`; }
 
@@ -173,6 +175,10 @@ function rememberQuestion(question: string): void {
   recentQuestions.unshift(value); recentQuestions.splice(3);
   askHistory.replaceChildren(...recentQuestions.map((recent) => { const button = document.createElement("button"); button.type = "button"; button.textContent = recent; button.title = `Ask again: ${recent}`; button.onclick = () => { askInput.value = recent; void runAsk(); }; return button; }));
 }
+
+function updateAskClear(): void { askClearButton.hidden = askInput.value.trim().length === 0 && evidenceButtons.size === 0; }
+function clearAsk(): void { chart.clearQuery(); chart.highlight(null); askInput.value = ""; askHelp.textContent = ""; askResults.replaceChildren(); evidenceButtons = new Map(); updateAskClear(); askInput.focus(); }
+function unsupportedMessage(text: string, reason?: string): string { return reason ? `Out of scope: ${reason}. I can analyse what the chart shows — try:` : text; }
 
 function renderSuggestions(suggestions: string[]): void {
   const uniqueSuggestions = [...new Set(suggestions)].filter((suggestion) => !askExamplePhrases.includes(suggestion));
@@ -224,14 +230,17 @@ function openSpecModal(spec: QuerySpec, origin: string, question: string, trigge
 }
 
 async function runAsk(): Promise<void> {
-  rememberQuestion(askInput.value);
+  evidenceButtons = new Map();
+  updateAskClear();
   renderAskPipeline(0);
   const result = chart.ask(askInput.value);
   if (result.kind === "answer") {
+    rememberQuestion(askInput.value);
     renderAskAnswer(result, "Rule-based", askInput.value);
     return;
   }
   if (result.kind === "clarify") {
+    rememberQuestion(askInput.value);
     renderAskClarification(result, "Rule-based");
     return;
   }
@@ -253,12 +262,14 @@ async function runAsk(): Promise<void> {
     try { body = JSON.parse(rawBody) as typeof body; } catch { throw new Error(`planner unreachable (HTTP ${response.status})`); }
     const origin = `Planned by LLM · ${body.model ?? "model"} · validated spec`;
     renderAskPipeline(3);
-    if (body.kind === "spec" && body.spec) { const query = chart.query(body.spec, { range: "visible", highlight: true }); const planned = finishQuery(body.spec, query, "Planned query", "the visible range", body.assumption ?? body.spec.assumption); if (planned.kind === "answer") renderAskAnswer(planned, origin, askInput.value); return; }
-    if (body.kind === "clarify" && body.question && body.options) { renderAskClarification({ kind: "clarify", question: body.question, options: body.options }, origin); return; }
-    askHelp.textContent = `${result.text} ${body.reason ?? "The planner did not find a supported plan."}`;
+    if (body.kind === "spec" && body.spec) { const query = chart.query(body.spec, { range: "visible", highlight: true }); const planned = finishQuery(body.spec, query, "Planned query", "the visible range", body.assumption ?? body.spec.assumption); if (planned.kind === "answer") { rememberQuestion(askInput.value); renderAskAnswer(planned, origin, askInput.value); } return; }
+    if (body.kind === "clarify" && body.question && body.options) { rememberQuestion(askInput.value); renderAskClarification({ kind: "clarify", question: body.question, options: body.options }, origin); return; }
+    const reason = body.reason ?? "The planner did not find a supported plan.";
+    askHelp.textContent = unsupportedMessage(result.text, reason);
     renderSuggestions(result.suggestions);
   } catch (error) {
-    askHelp.textContent = `${result.text} ${error instanceof Error ? error.message : "planner unavailable"}`;
+    const reason = error instanceof Error ? error.message : "planner unavailable";
+    askHelp.textContent = unsupportedMessage(result.text, reason);
     renderSuggestions(result.suggestions);
   }
 }
@@ -288,9 +299,11 @@ updateSymbolButtons();
 function selectSymbol(nextSymbol: string): void { if (nextSymbol === symbol) return; symbol = nextSymbol; loadStartedAt.set(symbol, Date.now()); const cached = seriesCache.get(symbol); loadedBars = cached?.slice() ?? []; generation = chart.setSeries({ symbol, baseInterval: "1m", precision: cached ? precisionForBars(cached) : 2 }); if (cached?.length) chart.setHistory(cached); feed?.setSymbol(symbol); chart.markDataHealth({ time: Date.now(), kind: "reconnect", detail: `switched to ${symbol}` }); log(`switched symbol to ${symbol}${cached?.length ? " (cached)" : ""}`); }
 function updateSymbolButtons(): void { for (const [availableSymbol, element] of symbolButtons) { const status = symbolAvailability.get(availableSymbol); const label = status?.reason === "market closed" ? "market closed" : status?.live === false ? "unavailable" : status?.live === true ? "live" : currentStatus.source === "sim" ? "sim" : "pending"; element.textContent = `${availableSymbol} · ${label}`; element.title = status?.reason ?? "Live availability pending"; element.classList.toggle("active", availableSymbol === symbol); } }
 askButton.onclick = () => { void runAsk(); };
-askInput.onkeydown = (event) => { if (event.key === "Enter") runAsk(); };
-askClearButton.onclick = () => { chart.clearQuery(); askHelp.textContent = ""; askResults.replaceChildren(); };
+askInput.oninput = updateAskClear;
+askInput.onkeydown = (event) => { if (event.key === "Enter") void runAsk(); if (event.key === "Escape") { event.preventDefault(); clearAsk(); } };
+askClearButton.onclick = clearAsk;
 rangeButton.onclick = showRangeInsight;
 for (const phrase of askExamplePhrases) { const example = document.createElement("button"); example.textContent = phrase; example.title = `Run: ${phrase}`; example.onclick = () => { askInput.value = phrase; void runAsk(); }; askExamples.append(example); }
 loadStartedAt.set(symbol, Date.now());
 startChart();
+updateAskClear();

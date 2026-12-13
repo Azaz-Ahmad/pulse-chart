@@ -23,7 +23,7 @@ chart.pushUpdate({ time: Date.now(), price: 48000 });
 
 `getVisibleRange()` returns `{ from, to }`. `getSnapshot()` returns a frozen versioned snapshot containing visible bars only.
 
-`query(spec, { range, highlight?, label? })` runs a deterministic query. `clearQuery()` removes its evidence markers. `inspectRange({ from, to })` returns a range insight and emits it; `clearRange()` removes the range card. `focusTime(time)` moves the view to a matching result.
+`query(spec, { range, highlight?, label? })` runs a deterministic query. `clearQuery()` removes its evidence markers. `inspectRange({ from, to })` returns a range insight and emits it; `clearRange()` removes the range card. `focusTime(time)` moves the view to a matching result. `highlight(time)` adds a temporary subtle outline to the matching candle; pass `null` to clear it. Evidence hover in the demo uses the existing `crosshair` subscription event to keep the evidence list and chart cursor linked.
 
 `ask(text)` parses a deterministic question, runs it over the visible range by default, and returns an `AskResult`. Answers include a validated `QuerySpec`, facts, and evidence timestamps; clarification options each carry a ready spec for `query(option.spec)`; unsupported questions include three suggestions. The forming candle is excluded.
 
