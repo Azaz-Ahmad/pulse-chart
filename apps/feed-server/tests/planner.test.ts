@@ -8,14 +8,14 @@ function tool(value: unknown): unknown { return { choices: [{ message: { tool_ca
 
 describe("optional planner", () => {
   it("returns a validated spec from a tool call", async () => {
-    const planner = new Planner({ apiKey: "test", fetchImpl: async (url) => url.toString().endsWith("/models") ? response({ data: [{ id: "primary" }] }) : response(tool(spec)), model: "primary", fallbackModel: "fallback" });
+    const planner = new Planner({ apiKey: "test", fetchImpl: async (url) => url.toString().endsWith("/models") ? response({ data: [{ id: "primary" }] }) : response(tool({ intent: "spec", spec })), model: "primary", fallbackModel: "fallback" });
     await planner.initialize();
     await expect(planner.plan(request)).resolves.toMatchObject({ plan: { kind: "spec", spec, model: "primary" } });
   });
 
   it("retries once and rejects an invalid spec", async () => {
     let calls = 0;
-    const planner = new Planner({ apiKey: "test", fetchImpl: async (url) => { if (url.toString().endsWith("/models")) return response({ data: [{ id: "primary" }] }); calls += 1; return response(tool({ kind: "extreme", metric: "nope", order: "max", limit: 1 })); }, model: "primary" });
+    const planner = new Planner({ apiKey: "test", fetchImpl: async (url) => { if (url.toString().endsWith("/models")) return response({ data: [{ id: "primary" }] }); calls += 1; return response(tool({ intent: "spec", spec: { kind: "extreme", metric: "nope", order: "max", limit: 1 } })); }, model: "primary", fallbackModel: "primary" });
     await planner.initialize();
     await expect(planner.plan(request)).rejects.toBeInstanceOf(PlannerValidationError);
     expect(calls).toBe(2);
@@ -29,9 +29,17 @@ describe("optional planner", () => {
 
   it("uses the fallback model after a primary provider error", async () => {
     let completionCalls = 0;
-    const planner = new Planner({ apiKey: "test", fetchImpl: async (url) => { if (url.toString().endsWith("/models")) return response({ data: [{ id: "primary" }, { id: "fallback" }] }); completionCalls += 1; return completionCalls === 1 ? response({}, 500) : response(tool(spec)); }, model: "primary", fallbackModel: "fallback" });
+    const planner = new Planner({ apiKey: "test", fetchImpl: async (url) => { if (url.toString().endsWith("/models")) return response({ data: [{ id: "primary" }, { id: "fallback" }] }); completionCalls += 1; return completionCalls === 1 ? response({}, 500) : response(tool({ intent: "spec", spec })); }, model: "primary", fallbackModel: "fallback" });
     await planner.initialize();
     await expect(planner.plan(request)).resolves.toMatchObject({ plan: { model: "fallback" } });
+  });
+
+  it("uses the fallback model after primary validation still fails", async () => {
+    let completionCalls = 0;
+    const planner = new Planner({ apiKey: "test", fetchImpl: async (url) => { if (url.toString().endsWith("/models")) return response({ data: [{ id: "primary" }, { id: "fallback" }] }); completionCalls += 1; return completionCalls < 3 ? response(tool({ intent: "spec", spec: { kind: "extreme", metric: "invalid", order: "max", limit: 1 } })) : response(tool({ intent: "spec", spec })); }, model: "primary", fallbackModel: "fallback" });
+    await planner.initialize();
+    await expect(planner.plan(request)).resolves.toMatchObject({ plan: { model: "fallback", spec } });
+    expect(completionCalls).toBe(3);
   });
 
   it("limits an address to ten requests per minute", () => {

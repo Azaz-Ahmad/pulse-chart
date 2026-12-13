@@ -156,7 +156,7 @@ async function runAsk(): Promise<void> {
     const range = chart.getVisibleRange();
     const response = await fetch("/ask/plan", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question: askInput.value, symbol, interval: "1m", visibleRange: range }) });
     const body = await response.json() as { kind?: string; spec?: QuerySpec; assumption?: string; model?: string; question?: string; options?: Array<{ label: string; spec: QuerySpec }>; reason?: string };
-    if (!response.ok) throw new Error(body.reason ?? `HTTP ${response.status}`);
+    if (!response.ok) { const reason = response.status === 422 || response.status === 501 || response.status === 429 ? "couldn't plan a valid query" : body.reason ?? `HTTP ${response.status}`; throw new Error(reason); }
     const origin = `Planned by LLM · ${body.model ?? "model"} · validated spec`;
     if (body.kind === "spec" && body.spec) { const query = chart.query(body.spec, { range: "visible", highlight: true, label: "Ask" }); const planned = finishQuery(body.spec, query, "Planned query", "the visible range", body.assumption ?? body.spec.assumption); if (planned.kind === "answer") renderAskAnswer(planned, origin); return; }
     if (body.kind === "clarify" && body.question && body.options) { renderAskClarification({ kind: "clarify", question: body.question, options: body.options }, origin); return; }

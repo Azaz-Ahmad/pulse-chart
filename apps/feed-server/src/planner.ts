@@ -4,11 +4,11 @@ import type { Interval, QuerySpec } from "@pulse/core";
 
 export interface PlannerRequest { question: string; symbol: string; interval: Interval; visibleRange: { from: number; to: number }; }
 export type PlannerPlan =
-  | { kind: "spec"; spec: QuerySpec; model: string }
+  | { kind: "spec"; spec: QuerySpec; assumption?: string; model: string }
   | { kind: "clarify"; question: string; options: Array<{ label: string; spec: QuerySpec }>; model: string }
   | { kind: "unsupported"; reason: string; model: string };
 type PlannerPlanWithoutModel =
-  | { kind: "spec"; spec: QuerySpec }
+  | { kind: "spec"; spec: QuerySpec; assumption?: string }
   | { kind: "clarify"; question: string; options: Array<{ label: string; spec: QuerySpec }> }
   | { kind: "unsupported"; reason: string };
 
@@ -84,28 +84,19 @@ export class Planner {
   async plan(request: PlannerRequest): Promise<{ plan: PlannerPlan; latencyMs: number; tokens: number }> {
     if (!this.enabled) throw new PlannerDisabledError();
     const started = Date.now();
-    let model = this.activeModel;
-    let lastError: Error | undefined;
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        const result = await this.callModel(model, request);
-        return { plan: { ...result.plan, model }, latencyMs: Date.now() - started, tokens: result.tokens };
-      } catch (error) {
-        if (error instanceof PlannerValidationError) {
-          if (attempt === 0) {
-            try {
-              const retry = await this.callModel(model, request, error.message);
-              return { plan: { ...retry.plan, model }, latencyMs: Date.now() - started, tokens: retry.tokens };
-            } catch (retryError) { throw retryError; }
-          }
-          throw error;
-        }
-        lastError = error instanceof Error ? error : new Error("planner provider error");
-        if (model === this.config.fallbackModel) break;
-        model = this.config.fallbackModel;
-      }
+    try {
+      const result = await this.callWithValidationRetry(this.activeModel, request);
+      return { plan: { ...result.plan, model: this.activeModel }, latencyMs: Date.now() - started, tokens: result.tokens };
+    } catch (primaryError) {
+      if (this.activeModel === this.config.fallbackModel) throw primaryError;
+      const result = await this.callWithValidationRetry(this.config.fallbackModel, request);
+      return { plan: { ...result.plan, model: this.config.fallbackModel }, latencyMs: Date.now() - started, tokens: result.tokens };
     }
-    throw new PlannerProviderError(lastError?.message ?? "planner provider error");
+  }
+
+  private async callWithValidationRetry(model: string, request: PlannerRequest): Promise<{ plan: PlannerPlanWithoutModel; tokens: number }> {
+    try { return await this.callModel(model, request); }
+    catch (error) { if (!(error instanceof PlannerValidationError)) throw error; return this.callModel(model, request, error.message); }
   }
 
   private async callModel(model: string, request: PlannerRequest, validationError?: string): Promise<{ plan: PlannerPlanWithoutModel; tokens: number }> {
@@ -119,33 +110,52 @@ export class Planner {
     let value: unknown;
     try { value = JSON.parse(tool.function.arguments); } catch { throw new PlannerValidationError("tool arguments are not valid JSON"); }
     const validated = validatePlan(value);
-    if (!validated.ok) throw new PlannerValidationError(validated.error);
+    if (!validated.ok) { this.logger(`planner validation error=${validated.errors.join("; ")} raw_tool_arguments=${this.redact(tool.function.arguments)}`); throw new PlannerValidationError(validated.errors.join("; ")); }
     return { plan: validated.plan, tokens: body.usage?.total_tokens ?? 0 };
   }
 
   private headers(): Record<string, string> { return this.config.apiKey ? { authorization: `Bearer ${this.config.apiKey}` } : {}; }
   private payload(model: string, request: PlannerRequest, validationError?: string): unknown {
     const context = `Symbol ${request.symbol}, interval ${request.interval}, visible range ${request.visibleRange.from}-${request.visibleRange.to}.`;
-    const system = `Translate the question into one validated QuerySpec. Return the QuerySpec directly as plan_query arguments; do not wrap it in another object. QuerySpec vocabulary is filter, extreme, latest, or sequence. Clarify only when no reasonable default exists; otherwise choose sensible defaults and state them in an assumption field. Use closed candles only. ${context}${validationError ? ` Previous output was invalid: ${validationError}. Return a corrected tool call.` : ""}`;
-    return { model, temperature: 0, messages: [{ role: "system", content: system }, { role: "user", content: request.question }], tools: [{ type: "function", function: { name: "plan_query", description: "Return a QuerySpec or a clarification.", parameters: plannerSchema } }], tool_choice: { type: "function", function: { name: "plan_query" } } };
+    const system = `Translate the question into the flat plan_query object. Use intent spec, clarify, or unsupported. For intent spec, put the complete QuerySpec in spec and do not include options. QuerySpec filter fields are close, open, high, low, body_pct, range, change_pct; operators are >, <, >=, <=, crosses_above, crosses_below; references use the key ref and are numbers, open, close, or {indicator: sma|ema, period: positive integer}. Extreme metrics are range, body, up_move, down_move, close, high, low with max/min and limit 1-20. Latest is {kind: latest, field: close}. Sequence is exactly {kind: sequence, first: {type: up_streak|down_streak, min: positive integer}, then: {type: up_streak|down_streak, min: positive integer}, rankBy: then_length|recovery_pct, limit: positive integer}. Clarify only when no reasonable default exists; otherwise state a sensible assumption. Use closed candles only. Concepts that cannot be expressed must use the nearest supported pattern with an assumption or return unsupported, never invented fields. Examples: "biggest red candle" -> {intent: spec, spec: {kind: extreme, metric: down_move, order: max, limit: 1}}; "longest recovery after a drop" -> {intent: spec, assumption: "Approximating a drop as one down candle because QuerySpec sequences cannot combine a percentage condition with a streak", spec: {kind: sequence, first: {type: down_streak, min: 1}, then: {type: up_streak, min: 1}, rankBy: then_length, limit: 1}}; "show me the interesting ones" -> {intent: clarify, question: "What would you like to see?", options: three objects with labels and full specs for Largest ranges, SMA 10 crossovers, and Longest green/red streaks}; "what's the weather" -> {intent: unsupported, reason: "weather is outside chart data"}. ${context}${validationError ? `Validator errors (verbatim): ${validationError}. Correct the previous tool call.` : ""}`;
+    const retryMessage = validationError ? { role: "user", content: `Validator errors (verbatim): ${validationError}. Return a corrected plan_query call.` } : undefined;
+    return { model, temperature: 0, messages: [{ role: "system", content: system }, { role: "user", content: request.question }, ...(retryMessage ? [retryMessage] : [])], tools: [{ type: "function", function: { name: "plan_query", description: "Return the flat intent plan object.", parameters: plannerSchema } }], tool_choice: { type: "function", function: { name: "plan_query" } } };
   }
+
+  private redact(value: string): string { return this.config.apiKey ? value.split(this.config.apiKey).join("<redacted>") : value; }
 }
 
-const querySchema = { type: "object", required: ["kind"], properties: { kind: { enum: ["filter", "extreme", "latest", "sequence"] }, assumption: { type: "string" } }, additionalProperties: true };
-const plannerSchema = { type: "object", oneOf: [querySchema, { type: "object", required: ["intent", "question", "options"], properties: { intent: { const: "clarify" }, question: { type: "string" }, options: { type: "array", minItems: 2, maxItems: 4 } }, additionalProperties: false }, { type: "object", required: ["intent", "reason"], properties: { intent: { const: "unsupported" }, reason: { type: "string" } }, additionalProperties: false }] };
+const plannerSchema = {
+  type: "object",
+  required: ["intent"],
+  properties: {
+    intent: { type: "string", enum: ["spec", "clarify", "unsupported"], description: "Choose exactly one intent." },
+    assumption: { type: "string", description: "Short assumption used to express an otherwise vague request." },
+    spec: { type: "object", description: "Complete QuerySpec. Use exact keys; no value, operator, or reference aliases.", properties: { kind: { type: "string", enum: ["filter", "extreme", "latest", "sequence"] }, assumption: { type: "string" }, field: { type: "string", enum: ["close"] }, candle: { type: "string", enum: ["up", "down", "any"] }, conditions: { type: "array", items: { type: "object", required: ["field", "op", "ref"], properties: { field: { type: "string", enum: ["close", "open", "high", "low", "body_pct", "range", "change_pct"] }, op: { type: "string", enum: [">", "<", ">=", "<=", "crosses_above", "crosses_below"] }, ref: { type: ["number", "string", "object"], description: "number, open, close, or {indicator: sma|ema, period: positive integer}" } }, additionalProperties: false } }, metric: { type: "string", enum: ["range", "body", "up_move", "down_move", "close", "high", "low"] }, order: { type: "string", enum: ["max", "min"] }, limit: { type: "integer", minimum: 1, maximum: 20 }, first: { type: "object", required: ["type", "min"], properties: { type: { type: "string", enum: ["up_streak", "down_streak"] }, min: { type: "integer", minimum: 1 } }, additionalProperties: false }, then: { type: "object", required: ["type", "min"], properties: { type: { type: "string", enum: ["up_streak", "down_streak"] }, min: { type: "integer", minimum: 1 } }, additionalProperties: false }, rankBy: { type: "string", enum: ["then_length", "recovery_pct"] } }, additionalProperties: false },
+    question: { type: "string", description: "Clarifying question for the user." },
+    options: { type: "array", minItems: 2, maxItems: 4, description: "Two to four options, each with label and full valid spec.", items: { type: "object", required: ["label", "spec"], properties: { label: { type: "string" }, spec: { type: "object" } }, additionalProperties: false } },
+    reason: { type: "string", description: "Reason when the question is unsupported." }
+  },
+  additionalProperties: false
+};
 
-type Validation = { ok: true; plan: PlannerPlanWithoutModel } | { ok: false; error: string };
+type Validation = { ok: true; plan: PlannerPlanWithoutModel } | { ok: false; errors: string[] };
 function validatePlan(value: unknown): Validation {
-  if (!isRecord(value)) return { ok: false, error: "plan must be an object" };
+  if (!isRecord(value)) return { ok: false, errors: ["plan must be an object"] };
+  if (value.intent === "spec") {
+    const checked = validateSpec(value.spec);
+    if (!checked.ok) return { ok: false, errors: [checked.error] };
+    const assumption = typeof value.assumption === "string" ? value.assumption : checked.spec.assumption;
+    return { ok: true, plan: { kind: "spec", spec: assumption && checked.spec.assumption === undefined ? { ...checked.spec, assumption } : checked.spec, ...(assumption ? { assumption } : {}) } };
+  }
   if (value.intent === "clarify") {
-    if (typeof value.question !== "string" || !Array.isArray(value.options) || value.options.length < 2 || value.options.length > 4) return { ok: false, error: "clarification needs a question and 2-4 options" };
+    if (typeof value.question !== "string" || !Array.isArray(value.options) || value.options.length < 2 || value.options.length > 4) return { ok: false, errors: ["clarification needs a question and 2-4 options"] };
     const options: Array<{ label: string; spec: QuerySpec }> = [];
-    for (const option of value.options) { if (!isRecord(option) || typeof option.label !== "string") return { ok: false, error: "clarification option label is invalid" }; const checked = validateSpec(option.spec); if (!checked.ok) return { ok: false, error: `clarification option: ${checked.error}` }; options.push({ label: option.label, spec: checked.spec }); }
+    for (const option of value.options) { if (!isRecord(option) || typeof option.label !== "string") return { ok: false, errors: ["clarification option label is invalid"] }; const checked = validateSpec(option.spec); if (!checked.ok) return { ok: false, errors: [`clarification option: ${checked.error}`] }; options.push({ label: option.label, spec: checked.spec }); }
     return { ok: true, plan: { kind: "clarify", question: value.question, options } };
   }
-  if (value.intent === "unsupported") return typeof value.reason === "string" && value.reason.length > 0 ? { ok: true, plan: { kind: "unsupported", reason: value.reason } } : { ok: false, error: "unsupported plan needs a reason" };
-  const checked = validateSpec(value);
-  return checked.ok ? { ok: true, plan: { kind: "spec", spec: checked.spec } } : { ok: false, error: checked.error };
+  if (value.intent === "unsupported") return typeof value.reason === "string" && value.reason.length > 0 ? { ok: true, plan: { kind: "unsupported", reason: value.reason } } : { ok: false, errors: ["unsupported plan needs a reason"] };
+  return { ok: false, errors: ["intent must be spec, clarify, or unsupported"] };
 }
 
 function validateSpec(value: unknown): { ok: true; spec: QuerySpec } | { ok: false; error: string } {
