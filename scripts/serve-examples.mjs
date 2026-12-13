@@ -24,4 +24,12 @@ const server = createServer((request, response) => {
 });
 
 const port = Number(process.env.EXAMPLES_PORT ?? 3000);
+server.on("error", (error) => {
+  if (error.code === "EADDRINUSE" && port === 3000) {
+    console.error("port 3000 in use — stop the other server or set EXAMPLES_PORT");
+  } else {
+    console.error(`examples server failed: ${error.message}`);
+  }
+  process.exitCode = 1;
+});
 server.listen(port, "127.0.0.1", () => console.log(`examples server: http://127.0.0.1:${port}/examples/vanilla-js.html`));

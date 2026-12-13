@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BarStore, ChartState, Viewport, TimeScale, applyTick, fillGap, gaps, niceTicks, resample, upsertBar } from "../src/index.js";
+import { BarStore, ChartState, Viewport, TimeScale, applyTick, buildRenderModel, fillGap, gaps, niceTicks, resample, upsertBar } from "../src/index.js";
 import type { Bar } from "../src/index.js";
 
 const bar = (time: number, close = 10): Bar => ({ time, open: 10, high: Math.max(10, close), low: Math.min(10, close), close });
@@ -70,6 +70,33 @@ describe("scales", () => {
 });
 
 describe("chart state series ownership", () => {
+  it("includes an edge candle when the viewport cuts through its slot", () => {
+    const state = new ChartState();
+    state.setSeries({ symbol: "BTC/USD", baseInterval: "1m", precision: 2 });
+    const history = Array.from({ length: 20 }, (_, index) => bar(index * 60_000, 10 + index));
+    state.setHistory(history);
+    state.setSize(120, 400);
+    state.viewport.time.state.barSpacing = 10;
+    state.viewport.time.state.rightOffset = 5.5;
+    const edgeTime = history[12]!.time;
+    expect(state.visibleBars().some((value) => value.time === edgeTime)).toBe(true);
+    const model = buildRenderModel(state);
+    expect(model.layers.candles.length).toBeGreaterThan(0);
+    expect(() => buildRenderModel(new ChartState())).not.toThrow();
+    const single = new ChartState();
+    single.setHistory([bar(0)]);
+    expect(() => buildRenderModel(single)).not.toThrow();
+  });
+
+  it("draws a gap band for a missing interval", () => {
+    const state = new ChartState();
+    state.setSeries({ symbol: "BTC/USD", baseInterval: "1m", precision: 2 });
+    state.setHistory([...Array.from({ length: 11 }, (_, index) => bar(index * 60_000)), bar(720_000), bar(840_000)]);
+    const model = buildRenderModel(state);
+    expect(model.layers.gaps).toHaveLength(1);
+    expect(model.layers.gaps[0]!.w).toBeGreaterThan(0);
+  });
+
   it("keeps bars when setting the same symbol and base interval", () => {
     const state = new ChartState();
     const generation = state.setSeries({ symbol: "BTC/USD", baseInterval: "1m", precision: 2 });
