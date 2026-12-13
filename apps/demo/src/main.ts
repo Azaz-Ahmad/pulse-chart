@@ -17,6 +17,8 @@ let feed: FeedHandle | null = null;
 let chart: ChartApi;
 let lastUpdateAt = 0;
 let currentStatus: FeedStatus = { state: "disconnected", source: "sim" };
+const symbolAvailability = new Map<string, { live: boolean; reason?: string | undefined }>();
+const symbolButtons = new Map<string, HTMLButtonElement>();
 
 function startChart(): void {
   chart = createChart(chartHost, { theme: "dark" });
@@ -38,6 +40,7 @@ function connectFeed(): void {
     onTick: (event) => { const { symbol: _eventSymbol, ...tick } = event; chart.pushUpdate(tick); },
     onStatus: (status) => {
       currentStatus = status;
+      if (status.symbol && status.live !== undefined) { symbolAvailability.set(status.symbol, { live: status.live, reason: status.reason }); updateSymbolButtons(); }
       chart.setFeedStatus(status);
       if (status.message?.startsWith("history unavailable") && development && fallbackGeneration !== generation) {
         fallbackGeneration = generation;
@@ -92,4 +95,9 @@ const live = group("Live"); button(live, "Go live", () => chart.goLive()); butto
 const chaosGroup = group("Chaos"); button(chaosGroup, "Duplicate", () => void chaos("duplicate")); button(chaosGroup, "Late tick", () => void chaos("out-of-order", 1)); button(chaosGroup, "Out-of-order burst", () => void chaos("out-of-order", 5)); const skip = document.createElement("input"); skip.type = "number"; skip.min = "1"; skip.value = "3"; skip.title = "Skipped intervals"; chaosGroup.append(skip); button(chaosGroup, "Skip N intervals", () => void chaos("gap", Number(skip.value) || 3)); button(chaosGroup, "Disconnect 10s → reconnect", () => void chaos("disconnect", 10)); button(chaosGroup, "Burst 50", () => void chaos("burst", 50));
 const lifecycle = group("Lifecycle"); button(lifecycle, "Switch symbol", () => { symbol = symbol === "BTC/USD" ? "ETH/USD" : "BTC/USD"; generation = chart.setSeries({ symbol, baseInterval: "1m", precision: 2 }); feed?.setSymbol(symbol); chart.markDataHealth({ time: Date.now(), kind: "reconnect", detail: `switched to ${symbol}` }); log(`switched symbol to ${symbol}`); }); button(lifecycle, "Mobile view", () => { chartHost.classList.toggle("mobile-preview"); chart.resize(); }); button(lifecycle, "Destroy ×20", () => { const before = chart.resourceCount(); feed?.dispose(); chart.destroy(); for (let index = 0; index < 20; index += 1) { chart = createChart(chartHost, { symbol, baseInterval: "1m", precision: 2 }); chart.destroy(); } startChart(); log(`destroy ×20: resources ${before} → ${chart.resourceCount()}`); });
 
+const symbolGroup = group("Symbols");
+for (const availableSymbol of ["BTC/USD", "ETH/USD", "EUR/USD"]) { const element = document.createElement("button"); element.onclick = () => selectSymbol(availableSymbol); symbolButtons.set(availableSymbol, element); symbolGroup.append(element); }
+updateSymbolButtons();
+function selectSymbol(nextSymbol: string): void { if (nextSymbol === symbol) return; symbol = nextSymbol; generation = chart.setSeries({ symbol, baseInterval: "1m", precision: 2 }); feed?.setSymbol(symbol); chart.markDataHealth({ time: Date.now(), kind: "reconnect", detail: `switched to ${symbol}` }); log(`switched symbol to ${symbol}`); }
+function updateSymbolButtons(): void { for (const [availableSymbol, element] of symbolButtons) { const status = symbolAvailability.get(availableSymbol); element.textContent = `${availableSymbol} · ${status?.live === false ? "history only" : "live"}`; element.title = status?.reason ?? "Live availability pending"; element.classList.toggle("active", availableSymbol === symbol); } }
 startChart();

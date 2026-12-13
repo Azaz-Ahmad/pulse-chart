@@ -123,7 +123,8 @@ export function buildRenderModel(state: ChartState, now = state.lastUpdateTime):
   overlay.push({ x: plot.x + 8, y: 16, text: truncateText(statusText, Math.max(0, plot.w - 16)), color: statusColor, font: AXIS_FONT });
   let badgeX = plot.x + 8 + estimateTextWidth(statusText) + 8;
   const addBadge = (text: string, color: string): void => { const badgeWidth = estimateTextWidth(text) + 12; if (badgeX + badgeWidth > plot.x + plot.w - 8) return; overlay.push({ x: badgeX, y: 3, w: badgeWidth, h: 18, fill: "rgba(127,141,161,0.16)" }, { x: badgeX + 6, y: 16, text, color, font: AXIS_FONT }); badgeX += badgeWidth + 8; };
-  if (state.feedStatus.source === "twelvedata" && (state.feedStatus.state === "stale" || state.feedStatus.state === "reconnecting" || state.feedStatus.reason?.startsWith("live unavailable"))) addBadge("Live feed unavailable", theme.down);
+  if (state.feedStatus.live === false) addBadge(`History only — live not available for ${state.feedStatus.symbol ?? state.options.symbol}`, theme.down);
+  else if (state.feedStatus.source === "twelvedata" && (state.feedStatus.state === "stale" || state.feedStatus.state === "reconnecting" || state.feedStatus.reason?.startsWith("live unavailable"))) addBadge("Live feed unavailable", theme.down);
   addBadge(state.viewport.followLive ? "LIVE" : "DETACHED", state.viewport.followLive ? theme.up : theme.muted);
   if (last && bars.at(-1)?.time === last.time) addBadge("FORMING", theme.muted);
   if (bars.length === 0) overlay.push({ x: plot.x + plot.w / 2, y: plot.y + plot.h / 2, text: "Waiting for data…", color: theme.muted, font: AXIS_FONT, align: "center", baseline: "middle" });

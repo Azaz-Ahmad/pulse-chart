@@ -9,7 +9,7 @@ export interface ChartOptions { symbol: string; baseInterval: Interval; interval
 export interface IndicatorConfig { type: "sma" | "ema"; period: number; color?: string; }
 export interface Annotation { t: number; kind: "marker" | "band"; label?: string; color?: string; }
 export interface CrosshairState { x: number; y: number; time?: number; bar?: Bar; indicators?: Record<string, number | null>; }
-export interface FeedStatus { state: "live" | "reconnecting" | "disconnected" | "stale"; source: "twelvedata" | "sim"; reason?: string | undefined; lastEventTime?: number | undefined; stats?: Record<string, number>; message?: string | undefined; }
+export interface FeedStatus { state: "live" | "reconnecting" | "disconnected" | "stale"; source: "twelvedata" | "sim"; symbol?: string | undefined; live?: boolean | undefined; reason?: string | undefined; lastEventTime?: number | undefined; stats?: Record<string, number>; message?: string | undefined; }
 export interface DataHealthMarker { time: number; kind: "reconnect" | "backfill" | "gap"; detail?: string; }
 export type DirtyFlags = Set<"data" | "viewport" | "overlay">;
 
