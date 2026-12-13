@@ -54,6 +54,18 @@ describe("chart lifecycle", () => {
     expect(activeListeners).toBe(0);
   });
 
+  it("returns to the baseline resource count after 20 cycles", () => {
+    const container = document.createElement("div");
+    const baselineChart = createChart(container);
+    baselineChart.destroy();
+    const baseline = baselineChart.resourceCount();
+    for (let index = 0; index < 20; index += 1) {
+      const chart = createChart(container);
+      chart.destroy();
+      expect(chart.resourceCount()).toBe(baseline);
+    }
+  });
+
   it("does not affect a second instance", () => {
     const first = createChart(document.createElement("div"));
     const secondContainer = document.createElement("div");

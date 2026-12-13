@@ -1,4 +1,4 @@
-import { createChart, type ChartApi, type FeedStatus, type Tick, type UpdateResult } from "@pulse/chart";
+import { createChart, type Bar, type ChartApi, type FeedStatus, type Tick, type UpdateResult } from "@pulse/chart";
 import { createFeed, type FeedHandle } from "@pulse/feed";
 import { FeedSimulator } from "./feed/simulator.js";
 import { parseAsk } from "./ask/parse.js";
@@ -25,6 +25,7 @@ let feed: FeedHandle | null = null;
 let chart: ChartApi;
 let lastUpdateAt = 0;
 let currentStatus: FeedStatus = { state: "disconnected", source: "sim" };
+let loadedBars: Bar[] = [];
 const symbolAvailability = new Map<string, { live: boolean; reason?: string | undefined }>();
 const symbolButtons = new Map<string, HTMLButtonElement>();
 
@@ -34,14 +35,14 @@ function startChart(): void {
   chart.subscribe("stats", (value) => updateStats(value));
   chart.subscribe("update", (value) => { const result = value as UpdateResult; if (!isRejected(result)) lastUpdateAt = Date.now(); updateStats(); });
   chart.subscribe("gap", () => chart.markDataHealth({ time: Date.now(), kind: "gap", detail: "missing interval" }));
-  if (offline) { const bars = simulator.history(2_000, Date.now(), symbol); generation = chart.setSeries({ symbol, baseInterval: "1m", precision: precisionForBars(bars) }); chart.setHistory(bars); currentStatus = { state: "live", source: "sim", reason: "offline mode", lastEventTime: Date.now() }; chart.setFeedStatus(currentStatus); }
-  else connectFeed();
+  if (offline) { const bars = loadedBars.length ? loadedBars : simulator.history(2_000, Date.now(), symbol); loadedBars = bars.slice(); generation = chart.setSeries({ symbol, baseInterval: "1m", precision: precisionForBars(bars) }); chart.setHistory(bars); currentStatus = { state: "live", source: "sim", reason: "offline mode", lastEventTime: Date.now() }; chart.setFeedStatus(currentStatus); }
+  else { if (loadedBars.length) { generation = chart.setSeries({ symbol, baseInterval: "1m", precision: precisionForBars(loadedBars) }); chart.setHistory(loadedBars); } connectFeed(); }
 }
 
 function connectFeed(): void {
   feed?.dispose();
   let fallbackGeneration = -1;
-  let historyLoaded = false;
+  let historyLoaded = loadedBars.length > 0;
   feed = createFeed({
     url: feedUrl,
     symbol,
@@ -53,6 +54,7 @@ function connectFeed(): void {
       if (status.message?.startsWith("history unavailable") && development && fallbackGeneration !== generation) {
         fallbackGeneration = generation;
         const fallbackBars = simulator.history(2_000, Date.now(), symbol);
+        loadedBars = fallbackBars.slice();
         generation = chart.setSeries({ symbol, baseInterval: "1m", precision: precisionForBars(fallbackBars) });
         chart.setHistory(fallbackBars);
         historyLoaded = true;
@@ -68,11 +70,13 @@ function connectFeed(): void {
       if (!historyLoaded) {
         generation = chart.setSeries({ symbol, baseInterval: "1m", precision: precisionForBars(bars) });
         chart.setHistory(bars);
+        loadedBars = bars.slice();
         historyLoaded = true;
         log(`backfilled ${bars.length} bars`);
       } else {
         chart.applyOptions({ precision: precisionForBars(bars) });
         const added = chart.fillGap(bars);
+        if (added > 0) loadedBars = [...loadedBars, ...bars].sort((left, right) => left.time - right.time);
         log(`backfilled ${added} bars`);
       }
     },
@@ -103,12 +107,12 @@ const timeframe = group("Timeframe"); button(timeframe, "1m", () => chart.setTim
 const indicators = group("Indicators"); button(indicators, "SMA10", () => chart.setIndicators([{ type: "sma", period: 10, color: "#f4c95d" }])); button(indicators, "EMA20", () => chart.setIndicators([{ type: "ema", period: 20, color: "#a78bfa" }]));
 const live = group("Live"); button(live, "Go live", () => chart.goLive()); button(live, "Dark / light", () => { const next = document.documentElement.dataset.theme === "light" ? "dark" : "light"; document.documentElement.dataset.theme = next; chart.applyOptions({ theme: next }); });
 const chaosGroup = group("Chaos"); button(chaosGroup, "Duplicate", () => void chaos("duplicate")); button(chaosGroup, "Late tick", () => void chaos("out-of-order", 1)); button(chaosGroup, "Out-of-order burst", () => void chaos("out-of-order", 5)); const skip = document.createElement("input"); skip.type = "number"; skip.min = "1"; skip.value = "3"; skip.title = "Skipped intervals"; chaosGroup.append(skip); button(chaosGroup, "Skip N intervals", () => void chaos("gap", Number(skip.value) || 3)); button(chaosGroup, "Disconnect 10s → reconnect", () => void chaos("disconnect", 10)); button(chaosGroup, "Burst 50", () => void chaos("burst", 50));
-const lifecycle = group("Lifecycle"); button(lifecycle, "Switch symbol", () => { symbol = symbol === "BTC/USD" ? "ETH/USD" : "BTC/USD"; generation = chart.setSeries({ symbol, baseInterval: "1m", precision: 2 }); feed?.setSymbol(symbol); chart.markDataHealth({ time: Date.now(), kind: "reconnect", detail: `switched to ${symbol}` }); log(`switched symbol to ${symbol}`); }); button(lifecycle, "Mobile view", () => { chartHost.classList.toggle("mobile-preview"); chart.resize(); }); button(lifecycle, "Destroy ×20", () => { const before = chart.resourceCount(); feed?.dispose(); chart.destroy(); for (let index = 0; index < 20; index += 1) { chart = createChart(chartHost, { symbol, baseInterval: "1m", precision: 2 }); chart.destroy(); } startChart(); log(`destroy ×20: resources ${before} → ${chart.resourceCount()}`); });
+const lifecycle = group("Lifecycle"); button(lifecycle, "Switch symbol", () => { symbol = symbol === "BTC/USD" ? "ETH/USD" : "BTC/USD"; loadedBars = []; generation = chart.setSeries({ symbol, baseInterval: "1m", precision: 2 }); feed?.setSymbol(symbol); chart.markDataHealth({ time: Date.now(), kind: "reconnect", detail: `switched to ${symbol}` }); log(`switched symbol to ${symbol}`); }); button(lifecycle, "Mobile view", () => { chartHost.classList.toggle("mobile-preview"); chart.resize(); }); button(lifecycle, "Destroy ×20", () => { const before = chart.resourceCount(); const preservedBars = loadedBars.slice(); feed?.dispose(); chart.destroy(); for (let index = 0; index < 20; index += 1) { chart = createChart(chartHost, { symbol, baseInterval: "1m", precision: precisionForBars(preservedBars) }); if (preservedBars.length) { chart.setSeries({ symbol, baseInterval: "1m", precision: precisionForBars(preservedBars) }); chart.setHistory(preservedBars); } chart.destroy(); } startChart(); requestAnimationFrame(() => log(`destroy ×20: resources ${before} → ${chart.resourceCount()}`)); });
 
 const symbolGroup = group("Symbols");
 for (const availableSymbol of ["BTC/USD", "ETH/USD", "EUR/USD"]) { const element = document.createElement("button"); element.onclick = () => selectSymbol(availableSymbol); symbolButtons.set(availableSymbol, element); symbolGroup.append(element); }
 updateSymbolButtons();
-function selectSymbol(nextSymbol: string): void { if (nextSymbol === symbol) return; symbol = nextSymbol; generation = chart.setSeries({ symbol, baseInterval: "1m", precision: 2 }); feed?.setSymbol(symbol); chart.markDataHealth({ time: Date.now(), kind: "reconnect", detail: `switched to ${symbol}` }); log(`switched symbol to ${symbol}`); }
+function selectSymbol(nextSymbol: string): void { if (nextSymbol === symbol) return; symbol = nextSymbol; loadedBars = []; generation = chart.setSeries({ symbol, baseInterval: "1m", precision: 2 }); feed?.setSymbol(symbol); chart.markDataHealth({ time: Date.now(), kind: "reconnect", detail: `switched to ${symbol}` }); log(`switched symbol to ${symbol}`); }
 function updateSymbolButtons(): void { for (const [availableSymbol, element] of symbolButtons) { const status = symbolAvailability.get(availableSymbol); const live = currentStatus.source === "twelvedata" && currentStatus.state === "live" && status?.live !== false; const label = status?.live === false ? "unavailable" : live ? "live" : currentStatus.source === "sim" ? "sim" : "unavailable"; element.textContent = `${availableSymbol} · ${label}`; element.title = status?.reason ?? "Live availability pending"; element.classList.toggle("active", availableSymbol === symbol); } }
 askButton.onclick = runAsk;
 askInput.onkeydown = (event) => { if (event.key === "Enter") runAsk(); };
