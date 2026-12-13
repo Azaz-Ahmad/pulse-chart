@@ -58,7 +58,7 @@ export class ChartState {
   public setTimeframe(interval: Interval): void { const followingLive = this.viewport.followLive; const center = this.viewport.time.xToTime(this.viewport.width / 2); const offset = this.viewport.time.state.rightOffset; this.clearQuery(); this.options.interval = interval; this.viewport.setInterval(interval); if (followingLive) { this.viewport.goLive(); this.refreshRightEdge(); } else this.viewport.setRightTime(center + ((this.viewport.width / 2) / this.viewport.time.state.barSpacing - offset) * intervalMs(interval)); this.mark("data", "viewport"); }
   public setIndicators(indicators: IndicatorConfig[]): void { this.indicators = indicators.map((indicator) => ({ ...indicator })); this.mark("overlay"); }
   public setAnnotations(annotations: Annotation[]): void { this.annotations = annotations.map((annotation) => ({ ...annotation })); this.mark("overlay"); }
-  public setSize(width: number, height: number): void { this.viewport.resize(width, height); this.mark("viewport"); }
+  public setSize(width: number, height: number): void { this.viewport.resize(width, height); if (this.viewport.followLive) this.refreshRightEdge(); this.mark("viewport"); }
   public setCrosshair(position: CrosshairState | null): void { this.crosshair = position && { ...position }; this.mark("overlay"); }
   public setLastUpdateTime(time: number, connected = true): void { this.lastUpdateTime = time; this.disconnected = !connected; this.mark("overlay"); }
   public setFeedStatus(status: FeedStatus): void { this.feedStatus = { ...status }; this.lastUpdateTime = status.lastEventTime ?? this.lastUpdateTime; this.disconnected = status.state === "disconnected" || status.state === "stale"; this.mark("overlay"); }

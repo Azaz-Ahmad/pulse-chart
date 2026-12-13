@@ -108,6 +108,17 @@ describe("chart state series ownership", () => {
     expect(model.layers.gaps[0]!.w).toBeGreaterThan(0);
   });
 
+  it("reapplies the live edge after history arrives before the first resize", () => {
+    const state = new ChartState();
+    state.setSeries({ symbol: "BTC/USD", baseInterval: "1m", precision: 2 });
+    const history = Array.from({ length: 20 }, (_, index) => bar(index * 60_000, 10 + index));
+    state.setHistory(history);
+    state.setSize(1, 400);
+    state.setSize(800, 400);
+    const last = history.at(-1)!;
+    expect(state.viewport.time.timeToX(last.time)).toBeCloseTo(800 - state.viewport.time.state.rightOffset * state.viewport.time.state.barSpacing);
+  });
+
   it("keeps bars when setting the same symbol and base interval", () => {
     const state = new ChartState();
     const generation = state.setSeries({ symbol: "BTC/USD", baseInterval: "1m", precision: 2 });
