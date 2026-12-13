@@ -19,7 +19,7 @@ export type DirtyFlags = Set<"data" | "viewport" | "overlay">;
 export class ChartState {
   public options: ChartOptions = { symbol: "", baseInterval: "1m", interval: "1m", precision: 2, theme: "dark" };
   public readonly store: BarStore;
-  public readonly viewport = new Viewport("1m", { barSpacing: 8, rightOffset: 5, width: 800 }, 800, 400);
+  public readonly viewport = new Viewport("1m", { barSpacing: 8, rightOffset: 8, width: 800 }, 800, 400);
   public indicators: IndicatorConfig[] = [];
   public annotations: Annotation[] = [];
   public crosshair: CrosshairState | null = null;
@@ -44,7 +44,7 @@ export class ChartState {
     const sameSeries = this.options.symbol === options.symbol && this.options.baseInterval === options.baseInterval;
     if (sameSeries) { this.options.precision = options.precision; this.mark("overlay"); return this.store.generation; }
     this.options = { ...this.options, ...options, interval: options.baseInterval };
-    this.cache.clear(); this.historyPending = false; this.detachedAppended = 0; this.viewport.setInterval(options.baseInterval); this.store.setSeries([]); this.mark("data", "viewport"); return this.store.generation;
+    this.cache.clear(); this.historyPending = false; this.detachedAppended = 0; this.viewport.setInterval(options.baseInterval); this.viewport.goLive(); this.store.setSeries([]); this.mark("data", "viewport"); return this.store.generation;
   }
   public applyOptions(options: Partial<Pick<ChartOptions, "theme" | "precision" | "interval">>): void { if (options.theme) this.options.theme = options.theme; if (options.precision !== undefined) this.options.precision = options.precision; if (options.interval && options.interval !== this.options.interval) this.setTimeframe(options.interval); this.mark("data", "overlay"); }
   public setHistory(bars: readonly Bar[]): void { const before = this.store.stats(); this.store.setHistory(bars); const after = this.store.stats(); if (bars.length > 0 && after.bars < bars.length / 2) { const reason = after.invalidDropped > before.invalidDropped ? "invalid bar" : after.duplicatesDropped > before.duplicatesDropped ? "duplicate bars" : "bar limit"; this.setFeedStatus({ ...this.feedStatus, state: "stale", message: `history rejected: ${reason}` }); } this.cache.clear(); this.historyPending = false; this.refreshRightEdge(); this.mark("data", "viewport"); }
@@ -82,6 +82,7 @@ export class ChartState {
     return bars.slice(from, to);
   }
   public currentBars(): readonly Bar[] { if (this.options.interval === this.options.baseInterval) return this.store.read(); const cached = this.cache.get(this.options.interval); if (cached) return cached; const value = resample(this.store.read(), this.options.baseInterval, this.options.interval); this.cache.set(this.options.interval, value); return value; }
+  public latestBar(): Bar | undefined { return this.options.interval === this.options.baseInterval ? this.store.latest() : this.currentBars().at(-1); }
   public takeDirty(): DirtyFlags { const value = new Set(this.dirty); this.dirty.clear(); return value; }
   public mark(...flags: Array<"data" | "viewport" | "overlay">): void { for (const flag of flags) this.dirty.add(flag); }
   private refreshRightEdge(): void { const last = this.store.read().at(-1); if (last) this.viewport.setRightTime(last.time); }

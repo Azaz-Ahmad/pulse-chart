@@ -33,9 +33,9 @@ function simulatedHistory(symbol: string, count: number, before: number, interva
 function switchSymbolToSimulator(symbol: string, reason: string): void { simulatorSymbols.set(symbol, reason); relay?.unsubscribe(symbol); broadcast({ type: "status", state: "stale", source: "sim", reason }, symbol); }
 const relay: TwelveDataRelay | null = config.mode === "twelvedata" ? getTwelveDataRelay(config, (symbol, tick) => broadcastTick(symbol, tick), (state, reason) => { for (const symbol of symbolWatchers.keys()) if (sourceFor(symbol) === "twelvedata") { const liveStatus = symbolLiveStatus.get(symbol); broadcast({ type: "status", state, source: "twelvedata", symbol, live: liveStatus?.live, reason: liveStatus?.live === false ? liveStatus.reason : reason }, symbol); } }, (status) => { symbolLiveStatus.set(status.symbol, status); broadcast({ type: "symbol-status", ...status }, status.symbol); }) : null;
 
-async function twelveDataHistory(symbol: string, count: number, interval: Interval): Promise<Bar[]> {
+async function twelveDataHistory(symbol: string, count: number, before: number, interval: Interval): Promise<Bar[]> {
   const endpoint = new URL("https://api.twelvedata.com/time_series");
-  endpoint.search = new URLSearchParams({ symbol, interval: twelveDataInterval(interval), outputsize: String(count), timezone: "UTC", order: "ASC", apikey: config.apiKey! }).toString();
+  endpoint.search = new URLSearchParams({ symbol, interval: twelveDataInterval(interval), outputsize: String(count), end_date: new Date(before).toISOString(), timezone: "UTC", order: "ASC", apikey: config.apiKey! }).toString();
   const upstream = await fetch(endpoint);
   console.log(`twelvedata history status=${upstream.status} symbol=${symbol}`);
   const result = await upstream.json() as { values?: Array<{ datetime: string; open: string; high: string; low: string; close: string; volume?: string }>; code?: number | string; message?: string };
@@ -46,10 +46,11 @@ async function twelveDataHistory(symbol: string, count: number, interval: Interv
 
 async function history(symbol: string, count: number, before: number, interval: Interval): Promise<Bar[]> {
   const key = cacheKey(symbol, interval, before, count);
-  if (sourceFor(symbol) === "sim") { const bars = simulatedHistory(symbol, count, before, interval); cacheResult(key, { bars, expiresAt: Date.now() + 60_000 }); return bars; }
+  const latestPage = before >= Date.now() - intervalMs(interval);
+  if (sourceFor(symbol) === "sim") { const bars = simulatedHistory(symbol, count, before, interval); cacheResult(key, { bars, expiresAt: Date.now() + (latestPage ? intervalMs(interval) : 60_000) }); return bars; }
   const cached = cachedHistory(key);
-  if (cached) { if (cached.error) throw new Error(cached.error); return cached.bars ?? []; }
-  try { const bars = await twelveDataHistory(symbol, count, interval); cacheResult(key, { bars, expiresAt: Date.now() + 60_000 }); return bars; } catch (error) { const reason = error instanceof Error ? error.message : "request failed"; cacheResult(key, { error: reason, expiresAt: Date.now() + 30_000 }); switchSymbolToSimulator(symbol, `upstream error ${reason}`); throw error; }
+  if (cached && (!latestPage || cached.error)) { if (cached.error) throw new Error(cached.error); return cached.bars ?? []; }
+  try { const bars = await twelveDataHistory(symbol, count, before, interval); cacheResult(key, { bars, expiresAt: Date.now() + (latestPage ? intervalMs(interval) : 60_000) }); return bars; } catch (error) { const reason = error instanceof Error ? error.message : "request failed"; cacheResult(key, { error: reason, expiresAt: Date.now() + 30_000 }); switchSymbolToSimulator(symbol, `upstream error ${reason}`); throw error; }
 }
 
 async function handleHttp(request: IncomingMessage, response: ServerResponse): Promise<void> {

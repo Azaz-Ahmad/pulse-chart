@@ -32,6 +32,8 @@ export class BarStore {
 
   public get version(): number { return this._version; }
   public get generation(): number { return this._generation; }
+  /** Returns the latest bar without copying or scanning the stored series. */
+  public latest(): Bar | undefined { const bar = this.bars.at(-1); return bar ? { ...bar } : undefined; }
   public read(): readonly Bar[] { return this.bars.slice(); }
   /** Returns only the requested range so renderers do not scan the whole series. */
   public readRange(from: number, to: number): readonly Bar[] {

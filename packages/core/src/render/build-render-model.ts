@@ -121,13 +121,16 @@ export function buildRenderModel(state: ChartState, now = state.lastUpdateTime):
   const age = now > 0 && state.lastUpdateTime > 0 ? Math.max(0, Math.floor((now - state.lastUpdateTime) / 1000)) : 0;
   const statusColor = state.feedStatus.state === "disconnected" ? theme.muted : state.feedStatus.state === "stale" || age > 15 ? theme.down : state.feedStatus.state === "reconnecting" || age >= 5 ? "#e4a73a" : theme.up;
   const sourceLabel = state.feedStatus.source === "twelvedata" ? "Twelve Data" : "Simulated";
-  const statusText = `● ${sourceLabel} · updated ${age}s ago`;
+  const statusText = `● ${state.options.symbol} · ${state.options.interval} · ${sourceLabel} · updated ${age}s ago`;
   overlay.push({ x: plot.x + 8, y: 16, text: truncateText(statusText, Math.max(0, plot.w - 16)), color: statusColor, font: AXIS_FONT });
   let badgeX = plot.x + 8 + estimateTextWidth(statusText) + 8;
   const addBadge = (text: string, color: string): void => { const badgeWidth = estimateTextWidth(text) + 12; if (badgeX + badgeWidth > plot.x + plot.w - 8) return; overlay.push({ x: badgeX, y: 3, w: badgeWidth, h: 18, fill: "rgba(127,141,161,0.16)" }, { x: badgeX + 6, y: 16, text, color, font: AXIS_FONT }); badgeX += badgeWidth + 8; };
   if (state.feedStatus.live === false) addBadge(`History only — live not available for ${state.feedStatus.symbol ?? state.options.symbol}`, theme.down);
   else if (state.feedStatus.source === "twelvedata" && (state.feedStatus.state === "stale" || state.feedStatus.state === "reconnecting" || state.feedStatus.reason?.startsWith("live unavailable"))) addBadge("Live feed unavailable", theme.down);
-  addBadge(state.viewport.followLive ? "LIVE" : "DETACHED", state.viewport.followLive ? theme.up : theme.muted);
+  const visibleRange = state.viewport.time.visibleTimeRange();
+  const latestBar = state.latestBar();
+  const latestIsVisible = latestBar === undefined || (latestBar.time >= visibleRange.from && latestBar.time <= visibleRange.to);
+  addBadge(latestIsVisible ? "LIVE" : "DETACHED", latestIsVisible ? theme.up : theme.muted);
   if (last && bars.at(-1)?.time === last.time) addBadge("FORMING", theme.muted);
   if (bars.length === 0) overlay.push({ x: plot.x + plot.w / 2, y: plot.y + plot.h / 2, text: "Waiting for data…", color: theme.muted, font: AXIS_FONT, align: "center", baseline: "middle" });
   for (const marker of state.dataHealth) { const x = state.viewport.time.timeToX(marker.time); if (x >= plot.x && x <= plot.x + plot.w) overlay.push({ x1: x, y1: plot.y + plot.h - 5, x2: x, y2: plot.y + plot.h, color: marker.kind === "gap" ? theme.down : theme.muted, width: 2 }); }
