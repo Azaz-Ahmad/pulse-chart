@@ -17,13 +17,22 @@ button:hover { background: #243246; }
 .side-panel h2:not(:first-child) { margin-top: 18px; }
 table { width: 100%; border-collapse: collapse; font-size: 12px; }
 td { padding: 4px 0; border-bottom: 1px solid #26313f; }
-td:last-child { text-align: right; color: #f0c674; }
+td:last-child { text-align: right; color: #b5bfcc; }
+td.stat-good { color: #70d394; }
+td.stat-neutral { color: #8f9baa; }
+td.stat-warn { color: #f0c674; }
+td.stat-error { color: #f17878; }
 .chaos-log { margin: 0; padding-left: 20px; font-size: 11px; color: #aebbd0; }
 .chaos-log li { margin: 4px 0; }
 .test-lab-toolbar { display: grid; gap: 8px; }
+.test-lab-results { margin: 10px 0; color: #aebbd0; font-size: 11px; }
+.test-lab-results p { margin: 4px 0; }
 details summary { cursor: pointer; color: #f0c674; font-size: 14px; }
 .ask-controls { display: flex; gap: 6px; }
 .ask-controls input { min-width: 0; flex: 1; }
+.ask-examples { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.ask-examples button { font-size: 11px; padding: 4px 6px; }
+.range-hint { margin: 6px 0; }
 .muted { color: #9ba9bb; font-size: 12px; }
 .structured-output { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; margin: 8px 0; color: #aebbd0; font-size: 11px; }
 .result-chips { display: flex; flex-wrap: wrap; gap: 4px; }
