@@ -1,15 +1,20 @@
 import type { QueryResult, QuerySpec } from "../query.js";
+import type { RangeInsight } from "../interpret.js";
 
 export interface AskFact { label: string; value: string | number; }
-export type AskResult =
+export type AskAnswer =
   | { kind: "answer"; text: string; spec: QuerySpec; facts: AskFact[]; evidence: number[]; suggestions?: string[] }
+  | { kind: "answer"; text: string; range: RangeInsight; facts: AskFact[]; evidence: number[]; suggestions?: string[] };
+export type AskResult =
+  | AskAnswer
   | { kind: "clarify"; question: string; options: Array<{ label: string; spec: QuerySpec }> }
   | { kind: "unsupported"; text: string; suggestions: string[] };
 
 interface ParsedAnswer { kind: "answer"; spec: QuerySpec; text: string; assumption?: string; allHistory: boolean; }
+interface ParsedRange { kind: "range"; text: string; }
 interface ParsedClarify { kind: "clarify"; question: string; options: Array<{ label: string; spec: QuerySpec }> }
 interface ParsedUnsupported { kind: "unsupported"; text: string; suggestions: string[] }
-export type ParsedAsk = ParsedAnswer | ParsedClarify | ParsedUnsupported;
+export type ParsedAsk = ParsedAnswer | ParsedRange | ParsedClarify | ParsedUnsupported;
 
 const suggestions = ["close above sma 10", "biggest candles", "longest streak"];
 const arabicDigits: Record<string, string> = { "٠": "0", "١": "1", "٢": "2", "٣": "3", "٤": "4", "٥": "5", "٦": "6", "٧": "7", "٨": "8", "٩": "9", "۰": "0", "۱": "1", "۲": "2", "۳": "3", "۴": "4", "۵": "5", "۶": "6", "۷": "7", "۸": "8", "۹": "9" };
@@ -20,6 +25,7 @@ export function parseAsk(input: string): ParsedAsk {
   const allHistory = /\ball history\b|\beverything loaded\b/.test(normalized);
   const text = normalized.replace(/\ball history\b|\beverything loaded\b/g, "").trim();
   if (!text) return unsupported(input);
+  if (/how much has the price changed|price change|performance|net change|what'?s the range|high and low of this view|volatility in view|كم تغير السعر/.test(text)) return { kind: "range", text };
   if (text === "show me the interesting ones" || text === "interesting ones") return { kind: "clarify", question: "What would you like to see?", options: [
     { label: "Largest ranges", spec: { kind: "extreme", metric: "range", order: "max", limit: 3 } },
     { label: "SMA 10 crossovers", spec: { kind: "filter", conditions: [{ field: "close", op: "crosses_above", ref: { indicator: "sma", period: 10 } }] } },
@@ -48,10 +54,27 @@ function answer(spec: QuerySpec, text: string, allHistory: boolean, assumption?:
 function unsupported(input: string): ParsedUnsupported { return { kind: "unsupported", text: `I don't know how to answer “${input.trim()}” deterministically.`, suggestions }; }
 
 /** Combines parsed intent with closed-candle evidence for chart.ask(). */
-export function finishAsk(parsed: ParsedAsk, result?: QueryResult): AskResult {
-  if (parsed.kind !== "answer") return parsed;
+export function finishAsk(parsed: ParsedAnswer, result?: QueryResult): AskResult {
   const query = result ?? { matches: [], counts: { closed: 0, matched: 0 }, runs: [], longestRun: 0, excludedForming: true };
   return finishQuery(parsed.spec, query, parsed.text, parsed.allHistory ? "all loaded history" : "the visible range", parsed.assumption);
+}
+
+/** Formats a visible-range answer from measured closed-candle statistics, without inventing a QuerySpec. */
+export function finishRangeAsk(insight: RangeInsight, firstTime: number, lastTime: number): AskAnswer {
+  const stats = insight.stats;
+  const direction = stats.changePct >= 0 ? "Up" : "Down";
+  const signedPct = `${stats.changePct >= 0 ? "+" : ""}${stats.changePct.toFixed(2)}%`;
+  const signedAbs = `${stats.changeAbs >= 0 ? "+" : ""}${stats.changeAbs.toFixed(2)}`;
+  const text = `${direction} ${signedPct} (${signedAbs}) from ${clock(firstTime)} to ${clock(lastTime)} · high ${stats.high.value.toFixed(2)} · low ${stats.low.value.toFixed(2)}`;
+  const facts: AskFact[] = [
+    { label: "Closed candles", value: stats.up + stats.down + stats.flat },
+    { label: "Change", value: `${signedPct} (${signedAbs})` },
+    { label: "High", value: stats.high.value.toFixed(2) },
+    { label: "Low", value: stats.low.value.toFixed(2) },
+    { label: "Forming candle", value: "excluded" },
+  ];
+  const evidence = [...new Set([firstTime, lastTime, stats.high.time, stats.low.time])];
+  return { kind: "answer", text, range: insight, facts, evidence };
 }
 
 /** Formats query evidence in core so server planners cannot invent chart values. */
@@ -63,3 +86,5 @@ export function finishQuery(spec: QuerySpec, query: QueryResult, title = "Query 
   const evidence = [...query.matches.map((match) => match.t), ...(query.hint?.time === undefined ? [] : [query.hint.time])];
   return { kind: "answer", text: `${title}: ${query.counts.matched} of ${query.counts.closed} closed candles (${share}%) in ${scope}. The forming candle was excluded.`, spec, facts, evidence, ...(query.hint?.suggestion ? { suggestions: [query.hint.suggestion] } : {}) };
 }
+
+function clock(time: number): string { const date = new Date(time); return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`; }

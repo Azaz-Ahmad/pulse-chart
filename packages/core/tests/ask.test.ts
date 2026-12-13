@@ -33,6 +33,10 @@ describe("Ask the Chart parser", () => {
     expect(parseAsk(text).kind).toBe("answer");
   });
 
+  it("routes a visible-range price change to a range answer", () => {
+    expect(parseAsk("how much has the price changed in this visible range?").kind).toBe("range");
+  });
+
   it.each(cases)("maps %s to a validated spec", (text, spec) => {
     const result = parseAsk(text);
     expect(result).toMatchObject({ kind: "answer", spec });
