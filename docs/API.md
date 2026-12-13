@@ -1,0 +1,32 @@
+# API
+
+Import `createChart` from `@pulse/chart`, or use the IIFE as `window.PulseChart.createChart`.
+
+```ts
+const chart = createChart(container, { symbol: "BTC/USD", baseInterval: "1m", precision: 2 });
+chart.setSeries({ symbol: "BTC/USD", baseInterval: "1m", precision: 2 });
+chart.setHistory(bars);
+chart.pushUpdate({ time: Date.now(), price: 48000 });
+```
+
+## Methods
+
+`applyOptions({ theme?, precision?, interval? })` updates presentation or timeframe without replacing same-series data.
+
+`setSeries({ symbol, baseInterval, precision })` changes series identity when symbol or base interval changes and returns the generation. Same identity preserves bars.
+
+`setHistory(bars)`, `prependHistory(bars)`, and `fillGap(bars)` load or merge bars. `pushUpdate(barOrTick)` returns an update result.
+
+`setTimeframe(interval)`, `setIndicators(indicators)`, `setAnnotations(annotations)`, `resize(width?, height?)`, `goLive()`, and `setFeedStatus(status)` control the view and feed state.
+
+`getVisibleRange()` returns `{ from, to }`. `getSnapshot()` returns a frozen versioned snapshot containing visible bars only.
+
+`query(spec, { range, highlight?, label? })` runs a deterministic query. `clearQuery()` removes its evidence markers. `inspectRange({ from, to })` returns a range insight and emits it; `clearRange()` removes the range card. `focusTime(time)` moves the view to a matching result.
+
+`subscribe(event, callback)` supports `update`, `viewport`, `crosshair`, `stats`, `gap`, `needHistory`, and `rangeInsight`; it returns an unsubscribe function.
+
+`resourceCount()` reports registered DOM resources. `destroy()` is idempotent, removes canvases and resources, and makes later API calls throw `chart destroyed`.
+
+## Data hygiene and update rules
+
+Client-side data can always be inspected by the browser user. Pulse keeps series out of globals and data-bearing DOM attributes, while the feed-server keeps the API key server-side. Updates are classified as appended, updated, inserted, duplicate, stale-rejected, or obsolete-rejected.

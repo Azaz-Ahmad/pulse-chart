@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Pulse Chart multiple instances</title>
+    <style>
+      body { margin: 20px; font: 14px system-ui, sans-serif; background: #10151d; color: #e8edf5; }
+      .charts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+      .card { min-width: 0; } .chart { height: 360px; }
+      @media (max-width: 800px) { .charts { grid-template-columns: 1fr; } }
+    </style>
+  </head>
+  <body>
+    <h1>Multiple independent charts</h1>
+    <div class="charts" id="charts"></div>
+    <script src="../packages/chart/dist/pulse-chart.iife.js"></script>
+    <script>
+      const definitions = [["BTC/USD", "1m"], ["ETH/USD", "5m"], ["EUR/USD", "15m"]];
+      const root = document.querySelector("#charts");
+      for (const [symbol, interval] of definitions) {
+        const card = document.createElement("section");
+        card.className = "card";
+        card.innerHTML = `<h2>${symbol} · ${interval}</h2><button>Destroy</button><div class="chart"></div>`;
+        root.append(card);
+        const chart = PulseChart.createChart(card.querySelector(".chart"), { symbol, interval });
+        const step = interval === "1m" ? 60000 : interval === "5m" ? 300000 : 900000;
+        const bars = Array.from({ length: 180 }, (_, index) => {
+          const time = Math.floor((Date.now() - (180 - index) * step) / step) * step;
+          const open = 100 + index * 0.05;
+          const close = open + Math.sin(index / 8);
+          return { time, open, high: Math.max(open, close) + 0.3, low: Math.min(open, close) - 0.3, close };
+        });
+        chart.setHistory(bars);
+        card.querySelector("button").addEventListener("click", () => chart.destroy());
+      }
+    </script>
+  </body>
+</html>

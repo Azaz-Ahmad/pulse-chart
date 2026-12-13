@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Pulse Chart browser benchmark</title></head>
+  <body>
+    <div id="chart" style="height:600px;width:1000px"></div>
+    <pre id="output">Loading 100,000 bars…</pre>
+    <script src="../packages/chart/dist/pulse-chart.iife.js"></script>
+    <script>
+      const container = document.querySelector("#chart");
+      const output = document.querySelector("#output");
+      const chart = PulseChart.createChart(container, { symbol: "BENCH", precision: 2 });
+      const bars = [];
+      for (let index = 0, close = 100; index < 100000; index += 1) {
+        const open = close;
+        close += Math.sin(index / 11) * 0.1;
+        bars.push({ time: index * 60000, open, high: Math.max(open, close) + 0.05, low: Math.min(open, close) - 0.05, close });
+      }
+      chart.setHistory(bars);
+      const frames = [];
+      let previous = performance.now();
+      const started = previous;
+      function frame(now) {
+        frames.push(now - previous);
+        previous = now;
+        const elapsed = now - started;
+        container.dispatchEvent(new WheelEvent("wheel", { deltaY: Math.sin(elapsed / 180) * 4, deltaX: Math.cos(elapsed / 250) * 2, ctrlKey: Math.sin(elapsed / 300) > 0, bubbles: true }));
+        if (elapsed < 5000) requestAnimationFrame(frame);
+        else {
+          const sorted = [...frames].sort((a, b) => a - b);
+          const p50 = sorted[Math.floor(sorted.length * 0.5)] || 0;
+          const p95 = sorted[Math.floor(sorted.length * 0.95)] || 0;
+          const max = sorted.at(-1) || 0;
+          const dropped = frames.filter((time) => time > 1000 / 60).length;
+          output.textContent = `Frames: ${frames.length}\np50: ${p50.toFixed(2)} ms\np95: ${p95.toFixed(2)} ms\nmax: ${max.toFixed(2)} ms\ndropped frames (>16.67ms): ${dropped}`;
+        }
+      }
+      requestAnimationFrame(frame);
+    </script>
+  </body>
+</html>

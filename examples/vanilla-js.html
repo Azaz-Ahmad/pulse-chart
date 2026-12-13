@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Pulse Chart vanilla example</title>
+    <style>
+      body { margin: 20px; font: 14px system-ui, sans-serif; background: #10151d; color: #e8edf5; }
+      #chart { height: 520px; max-width: 1100px; }
+      button { margin: 8px 0; }
+    </style>
+  </head>
+  <body>
+    <h1>Vanilla JavaScript</h1>
+    <button id="destroy">Destroy</button>
+    <div id="chart"></div>
+    <script src="../packages/chart/dist/pulse-chart.iife.js"></script>
+    <script>
+      const container = document.querySelector("#chart");
+      const chart = PulseChart.createChart(container, { symbol: "BTC/USD", precision: 2 });
+      const interval = 60 * 1000;
+      const bars = [];
+      let price = 48000;
+      const start = Math.floor((Date.now() - 500 * interval) / interval) * interval;
+      for (let index = 0; index < 500; index += 1) {
+        const time = start + index * interval;
+        const open = price;
+        const close = open + Math.sin(index / 7) * 12 + (index % 3 - 1) * 4;
+        price = close;
+        bars.push({ time, open, high: Math.max(open, close) + 3, low: Math.min(open, close) - 3, close });
+      }
+      chart.setSeries({ symbol: "BTC/USD", baseInterval: "1m", precision: 2 });
+      chart.setHistory(bars);
+      setInterval(() => {
+        const time = Math.floor(Date.now() / interval) * interval;
+        chart.pushUpdate({ time, price: price + Math.sin(Date.now() / 1000) * 2 });
+      }, 1000);
+      document.querySelector("#destroy").addEventListener("click", () => chart.destroy());
+    </script>
+  </body>
+</html>

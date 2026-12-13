@@ -18,7 +18,7 @@ export type DirtyFlags = Set<"data" | "viewport" | "overlay">;
 /** Owns chart data and presentation state so renderers remain stateless and portable. */
 export class ChartState {
   public options: ChartOptions = { symbol: "", baseInterval: "1m", interval: "1m", precision: 2, theme: "dark" };
-  public readonly store = new BarStore();
+  public readonly store: BarStore;
   public readonly viewport = new Viewport("1m", { barSpacing: 8, rightOffset: 5, width: 800 }, 800, 400);
   public indicators: IndicatorConfig[] = [];
   public annotations: Annotation[] = [];
@@ -34,6 +34,10 @@ export class ChartState {
   private historyPending = false;
   public readonly dirty: DirtyFlags = new Set(["data", "viewport", "overlay"]);
   private cache = new Map<Interval, Bar[]>();
+
+  public constructor(options: { maxBars?: number } = {}) {
+    this.store = new BarStore(options);
+  }
 
   /** Changes the data identity only when symbol or base interval changes, preserving loaded bars during option updates. */
   public setSeries(options: { symbol: string; baseInterval: Interval; precision: number }): number {

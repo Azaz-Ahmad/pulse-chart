@@ -6,5 +6,8 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "dependencies": { "@pulse/core": "workspace:*", "@pulse/feed": "workspace:*", "@pulse/renderer-canvas": "workspace:*" },
-  "scripts": { "build": "tsc -p tsconfig.json" }
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "build:lib": "tsc -p tsconfig.json && vite build --config vite.config.ts"
+  }
 }
