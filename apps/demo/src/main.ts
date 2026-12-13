@@ -9,12 +9,14 @@ const statsTable = document.querySelector<HTMLTableSectionElement>("#stats-table
 const chaosLog = document.querySelector<HTMLOListElement>("#chaos-log")!;
 const simulator = new FeedSimulator();
 const offline = new URLSearchParams(location.search).has("offline");
+const development = location.hostname === "localhost" || location.hostname === "127.0.0.1";
 const feedUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/stream`;
 let symbol = "BTC/USD";
 let generation = 0;
 let feed: FeedHandle | null = null;
 let chart: ChartApi;
 let lastUpdateAt = 0;
+let currentStatus: FeedStatus = { state: "disconnected", source: "sim" };
 
 function startChart(): void {
   chart = createChart(chartHost, { symbol, baseInterval: "1m", precision: 2, theme: "dark" });
@@ -22,23 +24,25 @@ function startChart(): void {
   chart.subscribe("stats", (value) => updateStats(value));
   chart.subscribe("update", (value) => { const result = value as UpdateResult; if (!isRejected(result)) lastUpdateAt = Date.now(); updateStats(); });
   chart.subscribe("gap", () => chart.markDataHealth({ time: Date.now(), kind: "gap", detail: "missing interval" }));
-  if (offline) { chart.setHistory(simulator.history(2_000)); chart.setFeedStatus({ state: "live", source: "sim", lastEventTime: Date.now() }); }
+  if (offline) { chart.setHistory(simulator.history(2_000)); currentStatus = { state: "live", source: "sim", lastEventTime: Date.now() }; chart.setFeedStatus(currentStatus); }
   else connectFeed();
 }
 
 function connectFeed(): void {
   feed?.dispose();
-  feed = createFeed({ url: feedUrl, symbol, onTick: (tick) => { chart.pushUpdate(tick); }, onStatus: (status) => { chart.setFeedStatus(status); updateStats(); }, onBackfill: (bars, backfillGeneration) => { if (backfillGeneration === generation) { const added = chart.fillGap(bars); chart.markDataHealth({ time: Date.now(), kind: "backfill", detail: `${added} bars` }); log(`backfilled ${added} bars`); } } });
+  let fallbackGeneration = -1;
+  feed = createFeed({ url: feedUrl, symbol, onTick: (event) => { const { symbol: _eventSymbol, ...tick } = event; chart.pushUpdate(tick); }, onStatus: (status) => { currentStatus = status; chart.setFeedStatus(status); if (status.message?.startsWith("history unavailable") && development && fallbackGeneration !== generation) { fallbackGeneration = generation; const added = chart.fillGap(simulator.history(2_000)); const fallbackStatus = { ...status, source: "sim" as const }; currentStatus = fallbackStatus; chart.setFeedStatus(fallbackStatus); log(`history unavailable: ${status.message.replace("history unavailable: ", "")}; simulator fallback ${added} bars`); } updateStats(); }, onBackfill: (bars) => { if (bars.length) { const added = chart.fillGap(bars); chart.markDataHealth({ time: Date.now(), kind: "backfill", detail: `${added} bars` }); log(`backfilled ${added} bars`); } } });
 }
 
 function updateStats(value?: unknown): void {
   const stats = value as { bars?: number; duplicatesDropped?: number; lateFixes?: number; staleRejected?: number; obsoleteRejected?: number; gaps?: unknown[] } | undefined;
   const snapshot = chart.getSnapshot(); const range = chart.getVisibleRange();
-  const rows: Array<[string, string]> = [["Bars", String(stats?.bars ?? snapshot.bars.length)], ["Duplicates dropped", String(stats?.duplicatesDropped ?? 0)], ["Late fixes", String(stats?.lateFixes ?? 0)], ["Stale rejected", String(stats?.staleRejected ?? 0)], ["Obsolete rejected", String(stats?.obsoleteRejected ?? 0)], ["Gaps", String(stats?.gaps?.length ?? 0)], ["Last update", lastUpdateAt ? `${Math.floor((Date.now() - lastUpdateAt) / 1000)}s ago` : "—"], ["Resource count", String(chart.resourceCount())], ["Visible range", `${new Date(range.from).toISOString().slice(11, 16)}–${new Date(range.to).toISOString().slice(11, 16)}`]];
+  const rows: Array<[string, string]> = [["Bars", String(stats?.bars ?? snapshot.bars.length)], ["Duplicates dropped", String(stats?.duplicatesDropped ?? 0)], ["Late fixes", String(stats?.lateFixes ?? 0)], ["Stale rejected", String(stats?.staleRejected ?? 0)], ["Obsolete rejected", String(stats?.obsoleteRejected ?? 0)], ["Gaps", String(stats?.gaps?.length ?? 0)], ["Last update", lastUpdateAt ? `${Math.floor((Date.now() - lastUpdateAt) / 1000)}s ago` : "—"], ["Status", currentStatus.message ?? currentStatus.state], ["Resource count", String(chart.resourceCount())], ["Visible range", snapshot.bars.length ? `${formatLocalTime(range.from)}–${formatLocalTime(range.to)}` : "—"]];
   statsTable.replaceChildren(...rows.map(([label, result]) => { const row = document.createElement("tr"); const name = document.createElement("td"); const valueCell = document.createElement("td"); name.textContent = label; valueCell.textContent = result; row.append(name, valueCell); return row; }));
 }
 
 function log(message: string): void { const item = document.createElement("li"); item.textContent = message; chaosLog.prepend(item); while (chaosLog.children.length > 8) chaosLog.lastElementChild?.remove(); }
+function formatLocalTime(time: number): string { return new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
 function group(label: string): HTMLElement { const element = document.createElement("div"); element.className = "toolbar-group"; element.setAttribute("aria-label", label); toolbar.append(element); return element; }
 function button(parent: HTMLElement, label: string, action: () => void): void { const element = document.createElement("button"); element.textContent = label; element.onclick = action; parent.append(element); }
 function isRejected(result: UpdateResult): boolean { return result.kind === "duplicate" || result.kind === "obsolete-rejected" || result.kind === "stale-rejected"; }
