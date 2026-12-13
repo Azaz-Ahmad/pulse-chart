@@ -149,7 +149,7 @@ function renderAskAnswer(result: Extract<AskResult, { kind: "answer" }>, origin:
   const matchCount = Number(result.facts.find((fact) => fact.label === "Matches")?.value ?? query.counts.matched);
   const multiResult = matchCount > 1;
   const hero = document.createElement("div"); hero.className = "ask-hero";
-  const heading = document.createElement("strong"); if (matchCount === 0) heading.textContent = zeroMatchTitle(result); else appendHeroHeading(heading, result, valuesByTime);
+  const heading = document.createElement("strong"); if (matchCount === 0) heading.textContent = zeroMatchTitle(result); else appendHeroHeading(heading, result, valuesByTime); if (result.spec.assumption) { const approximate = document.createElement("span"); approximate.className = "ask-approximate"; approximate.textContent = "≈ approximate"; heading.append(" ", approximate); }
   const sentence = document.createElement("p"); sentence.textContent = result.text;
   hero.append(heading, sentence);
   const kpis = document.createElement("div"); kpis.className = "ask-kpis";
@@ -167,8 +167,8 @@ function renderAskAnswer(result: Extract<AskResult, { kind: "answer" }>, origin:
   const jump = document.createElement("button"); jump.type = "button"; jump.textContent = "Jump to candle"; jump.disabled = matches.length === 0; jump.onclick = () => { if (matches[0] !== undefined) chart.focusTime(matches[0]); };
   const view = document.createElement("button"); view.type = "button"; view.textContent = "View spec ↗"; view.onclick = () => openSpecModal(result.spec, origin, question, view);
   const copy = document.createElement("button"); copy.type = "button"; copy.textContent = "Copy spec"; copy.onclick = () => { void copySpec(JSON.stringify(result.spec, null, 2), copy); }; actions.append(jump, view, copy);
-  const technical = document.createElement("details"); technical.className = "ask-technical-details"; const technicalSummary = document.createElement("summary"); technicalSummary.textContent = "Technical details"; const technicalOrigin = chip(origin); const technicalSpec = document.createElement("p"); technicalSpec.className = "muted"; technicalSpec.textContent = summarizeSpec(result.spec); technical.append(technicalSummary, technicalOrigin, technicalSpec, actions);
-  const footer = document.createElement("div"); footer.className = "ask-footer-chips"; footer.append(chip("forming candle excluded")); if (result.spec.assumption) footer.append(chip(`ⓘ ${result.spec.assumption}`));
+  const technical = document.createElement("details"); technical.className = "ask-technical-details"; const technicalSummary = document.createElement("summary"); technicalSummary.textContent = "Technical details"; const technicalOrigin = chip(origin); const technicalSpec = document.createElement("p"); technicalSpec.className = "muted"; technicalSpec.textContent = summarizeSpec(result.spec); const forming = document.createElement("p"); forming.textContent = "Forming candle excluded"; const assumption = result.spec.assumption ? Object.assign(document.createElement("p"), { textContent: `Assumption: ${result.spec.assumption}` }) : null; technical.append(technicalSummary, technicalOrigin, technicalSpec, forming); if (assumption) technical.append(assumption); technical.append(actions);
+  const footer = document.createElement("div"); footer.className = "ask-footer-chips";
   const nodes: Node[] = [hero]; if (multiResult) nodes.push(kpis, strip); nodes.push(evidence, technical, footer); askResults.replaceChildren(...nodes); if (result.suggestions?.length) appendSuggestions(result.suggestions);
   updateAskClear();
 }
@@ -180,8 +180,8 @@ function renderRangeAskAnswer(result: RangeAnswer, origin: string): void {
   const sentence = document.createElement("p"); sentence.textContent = result.text; hero.append(heading, sentence);
   const kpis = document.createElement("div"); kpis.className = "ask-kpis";
   for (const [label, value] of [["Change %", `${result.range.stats.changePct >= 0 ? "+" : ""}${result.range.stats.changePct.toFixed(2)}%`], ["Change", `${result.range.stats.changeAbs >= 0 ? "+" : ""}${result.range.stats.changeAbs.toFixed(2)}`], ["High / low", `${result.range.stats.high.value.toFixed(2)} / ${result.range.stats.low.value.toFixed(2)}`]] as Array<[string, string | number]>) { const tile = document.createElement("div"); tile.className = "ask-kpi"; tile.innerHTML = `<span>${label}</span><strong>${value}</strong>`; kpis.append(tile); }
-  const technical = document.createElement("details"); technical.className = "ask-technical-details"; const technicalSummary = document.createElement("summary"); technicalSummary.textContent = "Technical details"; technical.append(technicalSummary, chip(origin), chip("Range stats · closed candles only"));
-  const footer = document.createElement("div"); footer.className = "ask-footer-chips"; footer.append(chip("forming candle excluded"));
+  const technical = document.createElement("details"); technical.className = "ask-technical-details"; const technicalSummary = document.createElement("summary"); technicalSummary.textContent = "Technical details"; const forming = document.createElement("p"); forming.textContent = "Forming candle excluded"; technical.append(technicalSummary, chip(origin), chip("Range stats · closed candles only"), forming);
+  const footer = document.createElement("div"); footer.className = "ask-footer-chips";
   askResults.replaceChildren(hero, kpis, technical, footer); updateAskClear();
 }
 

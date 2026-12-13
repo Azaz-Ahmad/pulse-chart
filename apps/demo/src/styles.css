@@ -52,8 +52,10 @@ details summary { cursor: pointer; color: #f0c674; font-size: 14px; }
 .ask-pipeline-summary { margin: 8px 0; color: #70d394; font-size: 11px; white-space: nowrap; }
 .ask-technical-details { margin-top: 8px; font-size: 11px; }
 .ask-technical-details summary { font-size: 11px; }
+.ask-technical-details p { margin: 5px 0; color: #aebbd0; }
 .ask-hero { margin: 10px 0; }
 .ask-hero strong { display: block; color: #f4c95d; font-size: 20px; line-height: 1.25; }
+.ask-approximate { color: #8f9baa; font-size: 11px; font-weight: 500; vertical-align: middle; }
 .ask-number-negative { color: #f17878; }
 .ask-number-positive { color: #70d394; }
 .ask-hero p { margin: 4px 0 0; color: #aebbd0; }
