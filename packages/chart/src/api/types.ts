@@ -29,4 +29,5 @@ export interface ChartApi {
   inspectRange(range: { from: number; to: number }): RangeInsight;
   clearRange(): void;
   focusTime(time: number): void;
+  highlight(time: number | null): void;
 }

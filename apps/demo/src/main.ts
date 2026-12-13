@@ -11,6 +11,7 @@ const askInput = document.querySelector<HTMLInputElement>("#ask-input")!;
 const askButton = document.querySelector<HTMLButtonElement>("#ask-button")!;
 const askClearButton = document.querySelector<HTMLButtonElement>("#ask-clear")!;
 const askExamples = document.querySelector<HTMLElement>("#ask-examples")!;
+const askHistory = document.querySelector<HTMLElement>("#ask-history")!;
 const askHelp = document.querySelector<HTMLParagraphElement>("#ask-help")!;
 const askResults = document.querySelector<HTMLElement>("#ask-results")!;
 const rangeButton = document.querySelector<HTMLButtonElement>("#range-button")!;
@@ -37,6 +38,8 @@ let logEntries: Array<{ time: string; message: string; count: number }> = [];
 const symbolAvailability = new Map<string, { live: boolean; reason?: string | undefined }>();
 const symbolButtons = new Map<string, HTMLButtonElement>();
 const askExamplePhrases = ["close above sma 10", "biggest candle"];
+const recentQuestions: string[] = [];
+let evidenceButtons = new Map<number, HTMLElement>();
 
 function startChart(): void {
   chart = createChart(chartHost, { theme: "dark" });
@@ -44,6 +47,7 @@ function startChart(): void {
   chart.subscribe("stats", (value) => updateStats(value));
   chart.subscribe("update", (value) => { const result = value as UpdateResult; if (!isRejected(result)) lastUpdateAt = Date.now(); updateStats(); });
   chart.subscribe("gap", () => chart.markDataHealth({ time: Date.now(), kind: "gap", detail: "missing interval" }));
+  chart.subscribe("crosshair", (value) => { const time = (value as { time?: number } | null)?.time; for (const [matchTime, element] of evidenceButtons) element.classList.toggle("active", matchTime === time); });
   if (offline) { const bars = loadedBars.length ? loadedBars : simulator.history(2_000, Date.now(), symbol); loadedBars = bars.slice(); generation = chart.setSeries({ symbol, baseInterval: "1m", precision: precisionForBars(bars) }); chart.setHistory(bars); currentStatus = { state: "live", source: "sim", reason: "offline mode", lastEventTime: Date.now() }; chart.setFeedStatus(currentStatus); }
   else { if (loadedBars.length) { generation = chart.setSeries({ symbol, baseInterval: "1m", precision: precisionForBars(loadedBars) }); chart.setHistory(loadedBars); } connectFeed(); }
 }
@@ -118,20 +122,56 @@ function updateStats(value?: unknown): void {
   checkLabAction();
 }
 
-function renderAskAnswer(result: Extract<AskResult, { kind: "answer" }>, origin: string, question: string): void {
-  askHelp.textContent = result.text;
-  const facts = document.createElement("ul");
-  for (const fact of result.facts) { const item = document.createElement("li"); item.textContent = `${fact.label}: ${fact.value}`; facts.append(item); }
-  const summaryRow = document.createElement("div"); summaryRow.className = "ask-spec-summary";
-  const summary = document.createElement("button"); summary.className = "ask-spec-summary-text"; summary.textContent = summarizeSpec(result.spec); summary.onclick = () => openSpecModal(result.spec, origin, question, summary);
-  const view = document.createElement("button"); view.className = "ask-spec-view"; view.textContent = "View spec ↗"; view.onclick = () => openSpecModal(result.spec, origin, question, view); summaryRow.append(summary, view);
-  const evidence = document.createElement("div"); evidence.textContent = `${result.evidence.length} evidence marker${result.evidence.length === 1 ? "" : "s"}`;
-  const badge = document.createElement("span"); badge.className = "ask-origin-badge"; badge.textContent = origin; askResults.replaceChildren(badge, facts, summaryRow, evidence); if (result.suggestions?.length) appendSuggestions(result.suggestions);
+function renderAskPipeline(completed: number, planningSkipped = false): void {
+  const pipeline = document.createElement("ol"); pipeline.className = "ask-pipeline"; pipeline.setAttribute("aria-label", "Ask progress");
+  for (const [index, label] of ["Understand", "Plan", "Validate", "Compute"].entries()) { const done = index < completed && !(planningSkipped && index === 1); const item = document.createElement("li"); item.className = done ? "complete" : index === completed ? "current" : planningSkipped && index === 1 ? "skipped" : ""; item.textContent = done ? `${label} ✓` : index === 1 && planningSkipped ? `${label} skipped` : label; pipeline.append(item); }
+  askResults.replaceChildren(pipeline);
 }
+
+function renderAskAnswer(result: Extract<AskResult, { kind: "answer" }>, origin: string, question: string): void {
+  renderAskPipeline(4, origin === "Rule-based");
+  const query = chart.query(result.spec, { range: "visible", highlight: true });
+  const valuesByTime = new Map(query.matches.map((match) => [match.t, match.values]));
+  const matchCount = Number(result.facts.find((fact) => fact.label === "Matches")?.value ?? query.counts.matched);
+  const hero = document.createElement("div"); hero.className = "ask-hero";
+  const heading = document.createElement("strong"); heading.textContent = matchCount === 0 ? zeroMatchTitle(result) : heroTitle(result, valuesByTime);
+  const sentence = document.createElement("p"); sentence.textContent = result.text;
+  hero.append(heading, sentence);
+  const kpis = document.createElement("div"); kpis.className = "ask-kpis";
+  const share = result.facts.find((fact) => fact.label === "Closed candles");
+  const closedCount = Number(share?.value ?? 0);
+  for (const [label, value] of ([["Closed", closedCount], ["Matches", result.facts.find((fact) => fact.label === "Matches")?.value ?? matchCount], ["Share", `${closedCount ? Math.round((matchCount / closedCount) * 100) : 0}%`]] as Array<[string, string | number]>)) { const tile = document.createElement("div"); tile.className = "ask-kpi"; tile.innerHTML = `<span>${label}</span><strong>${value}</strong>`; kpis.append(tile); }
+  const matches = result.evidence.slice(); evidenceButtons = new Map();
+  const strip = document.createElement("div"); strip.className = "ask-match-strip"; strip.setAttribute("aria-label", `${matches.length} evidence matches across the visible range`);
+  const range = chart.getVisibleRange(); const span = Math.max(1, range.to - range.from);
+  for (const time of matches) { const tick = document.createElement("button"); tick.type = "button"; tick.className = "ask-match-tick"; tick.style.left = `${Math.max(0, Math.min(100, ((time - range.from) / span) * 100))}%`; tick.title = `Jump to ${formatLocalTime(time)}`; tick.setAttribute("aria-label", `Evidence at ${formatLocalTime(time)}`); tick.onclick = () => chart.focusTime(time); strip.append(tick); evidenceButtons.set(time, tick); }
+  const evidence = document.createElement("div"); evidence.className = "ask-evidence-list";
+  for (const [index, time] of matches.slice(0, 5).entries()) { const item = document.createElement("button"); item.type = "button"; item.className = "ask-evidence-item"; item.textContent = `${formatLocalTime(time)} · ${matchValue(result, index, valuesByTime)}`; item.onclick = () => chart.focusTime(time); item.onmouseenter = () => chart.highlight(time); item.onmouseleave = () => chart.highlight(null); item.onfocus = () => chart.highlight(time); item.onblur = () => chart.highlight(null); evidence.append(item); evidenceButtons.set(time, item); }
+  if (matches.length > 5) { const more = document.createElement("span"); more.className = "ask-more-evidence"; more.textContent = `+${matches.length - 5} more`; evidence.append(more); }
+  const actions = document.createElement("div"); actions.className = "ask-action-row";
+  const jump = document.createElement("button"); jump.type = "button"; jump.textContent = "Jump to candle"; jump.disabled = matches.length === 0; jump.onclick = () => { if (matches[0] !== undefined) chart.focusTime(matches[0]); };
+  const view = document.createElement("button"); view.type = "button"; view.textContent = "View spec ↗"; view.onclick = () => openSpecModal(result.spec, origin, question, view);
+  const copy = document.createElement("button"); copy.type = "button"; copy.textContent = "Copy spec"; copy.onclick = () => { void copySpec(JSON.stringify(result.spec, null, 2), copy); }; actions.append(jump, view, copy);
+  const footer = document.createElement("div"); footer.className = "ask-footer-chips"; footer.append(chip(origin), chip("forming candle excluded")); if (result.spec.assumption) footer.append(chip(`ⓘ ${result.spec.assumption}`));
+  askResults.replaceChildren(hero, kpis, strip, evidence, actions, footer); if (result.suggestions?.length) appendSuggestions(result.suggestions);
+  askHelp.textContent = result.text;
+}
+
+function chip(text: string): HTMLSpanElement { const element = document.createElement("span"); element.className = "ask-chip"; element.textContent = text; return element; }
+function heroTitle(result: Extract<AskResult, { kind: "answer" }>, valuesByTime: Map<number, Record<string, number>>): string { const match = result.evidence[0]; if (match === undefined) return result.text.split(":")[0] ?? "Result"; const value = matchValue(result, 0, valuesByTime); return `${result.text.split(":")[0] ?? "Result"}  ${value} · ${formatLocalTime(match)}`; }
+function zeroMatchTitle(result: Extract<AskResult, { kind: "answer" }>): string { if (result.spec.kind === "filter") { const condition = result.spec.conditions[0]; if (condition?.field === "change_pct") return `No ${condition.op === "<" ? "drops" : "rises"} ${Math.abs(Number(condition.ref))}%`; } return "No matches in view"; }
+function matchValue(result: Extract<AskResult, { kind: "answer" }>, index: number, valuesByTime: Map<number, Record<string, number>>): string { const time = result.evidence[index]; const fact = result.spec.kind === "sequence" ? `streak ${result.spec.then.min}` : undefined; if (fact) return fact; const values = time === undefined ? undefined : valuesByTime.get(time); if (values?.change_pct !== undefined) return `${values.change_pct >= 0 ? "+" : ""}${values.change_pct.toFixed(2)}%`; if (values?.metric !== undefined) return values.metric.toLocaleString(undefined, { maximumFractionDigits: 5 }); if (values?.close !== undefined) return values.close.toLocaleString(undefined, { maximumFractionDigits: 5 }); return `#${index + 1}`; }
 
 function renderAskClarification(result: Extract<AskResult, { kind: "clarify" }>, origin: string): void {
   askHelp.textContent = `${result.question} (${origin})`;
   const badge = document.createElement("span"); badge.className = "ask-origin-badge"; badge.textContent = origin; const options = result.options.map((option) => { const chip = document.createElement("button"); chip.textContent = option.label; chip.onclick = () => { const query = chart.query(option.spec, { range: "visible", highlight: true, label: option.label }); askHelp.textContent = `${option.label}: ${query.counts.matched} matches`; }; return chip; }); askResults.replaceChildren(badge, ...options);
+}
+
+function rememberQuestion(question: string): void {
+  const value = question.trim(); if (!value) return;
+  const existing = recentQuestions.indexOf(value); if (existing >= 0) recentQuestions.splice(existing, 1);
+  recentQuestions.unshift(value); recentQuestions.splice(3);
+  askHistory.replaceChildren(...recentQuestions.map((recent) => { const button = document.createElement("button"); button.type = "button"; button.textContent = recent; button.title = `Ask again: ${recent}`; button.onclick = () => { askInput.value = recent; void runAsk(); }; return button; }));
 }
 
 function renderSuggestions(suggestions: string[]): void {
@@ -184,6 +224,8 @@ function openSpecModal(spec: QuerySpec, origin: string, question: string, trigge
 }
 
 async function runAsk(): Promise<void> {
+  rememberQuestion(askInput.value);
+  renderAskPipeline(0);
   const result = chart.ask(askInput.value);
   if (result.kind === "answer") {
     renderAskAnswer(result, "Rule-based", askInput.value);
@@ -193,7 +235,7 @@ async function runAsk(): Promise<void> {
     renderAskClarification(result, "Rule-based");
     return;
   }
-  askResults.replaceChildren(); askHelp.textContent = "thinking…";
+  renderAskPipeline(1); askHelp.textContent = "thinking…";
   try {
     const range = chart.getVisibleRange();
     const response = await fetch("/ask/plan", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question: askInput.value, symbol, interval: "1m", visibleRange: range }) });
@@ -210,6 +252,7 @@ async function runAsk(): Promise<void> {
     let body: { kind?: string; spec?: QuerySpec; assumption?: string; model?: string; question?: string; options?: Array<{ label: string; spec: QuerySpec }>; reason?: string };
     try { body = JSON.parse(rawBody) as typeof body; } catch { throw new Error(`planner unreachable (HTTP ${response.status})`); }
     const origin = `Planned by LLM · ${body.model ?? "model"} · validated spec`;
+    renderAskPipeline(3);
     if (body.kind === "spec" && body.spec) { const query = chart.query(body.spec, { range: "visible", highlight: true }); const planned = finishQuery(body.spec, query, "Planned query", "the visible range", body.assumption ?? body.spec.assumption); if (planned.kind === "answer") renderAskAnswer(planned, origin, askInput.value); return; }
     if (body.kind === "clarify" && body.question && body.options) { renderAskClarification({ kind: "clarify", question: body.question, options: body.options }, origin); return; }
     askHelp.textContent = `${result.text} ${body.reason ?? "The planner did not find a supported plan."}`;

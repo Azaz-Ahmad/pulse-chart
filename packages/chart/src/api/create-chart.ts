@@ -46,6 +46,7 @@ export function createChart(container: HTMLElement, options: ChartCreationOption
     inspectRange(range) { ensureAlive(); const insight = state.inspectRange(range); emit("rangeInsight", insight); scheduler.schedule(); return insight; },
     clearRange() { ensureAlive(); state.clearRange(); scheduler.schedule(); },
     focusTime(time) { ensureAlive(); state.focusTime(time); scheduler.schedule(); },
+    highlight(time) { ensureAlive(); state.setHighlightedTime(time); scheduler.schedule(); },
   };
   return api;
 }

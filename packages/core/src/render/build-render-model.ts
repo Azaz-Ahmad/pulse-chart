@@ -106,6 +106,15 @@ export function buildRenderModel(state: ChartState, now = state.lastUpdateTime):
     axes.push({ x: width - 58, y, text: formatPrice(value, state.options.precision), color: config.color ?? theme.text, font: AXIS_FONT, align: "left", baseline: "middle" });
   }
   const overlay: Array<Line | Rect | Text> = [];
+  if (state.highlightedTime !== null) {
+    const highlighted = bars.find((bar) => bar.time === state.highlightedTime);
+    if (highlighted) {
+      const x = state.viewport.time.timeToX(highlighted.time);
+      const bodyY = toY(Math.max(highlighted.open, highlighted.close));
+      const bodyH = Math.max(1, Math.abs(toY(highlighted.open) - toY(highlighted.close)));
+      overlay.push({ x: x - candleWidth / 2 - 3, y: bodyY - 3, w: candleWidth + 6, h: bodyH + 6, stroke: theme.crosshair, fill: "rgba(141,199,255,0.12)" });
+    }
+  }
   if (state.crosshair) {
     const crosshairPrice = low + (1 - (state.crosshair.y - plot.y) / plot.h) * (high - low);
     overlay.push({ x1: plot.x, y1: state.crosshair.y, x2: plot.x + plot.w, y2: state.crosshair.y, color: theme.crosshair, width: 1, dash: [3, 3] }, { x1: state.crosshair.x, y1: plot.y, x2: state.crosshair.x, y2: plot.y + plot.h, color: theme.crosshair, width: 1, dash: [3, 3] }, { x: width - 58, y: clampCrosshairY(state.crosshair.y, plot), text: formatPrice(crosshairPrice, state.options.precision), color: theme.text, font: AXIS_FONT, align: "left", baseline: "middle" }, { x: Math.min(plot.x + plot.w - 50, Math.max(plot.x + 4, state.crosshair.x)), y: plot.y + plot.h + 18, text: formatTimeLabel(state.crosshair.time ?? 0), color: theme.text, font: AXIS_FONT, align: "center" });

@@ -23,6 +23,7 @@ export class ChartState {
   public indicators: IndicatorConfig[] = [];
   public annotations: Annotation[] = [];
   public crosshair: CrosshairState | null = null;
+  public highlightedTime: number | null = null;
   public lastUpdateTime = 0;
   public disconnected = false;
   public feedStatus: FeedStatus = { state: "disconnected", source: "sim" };
@@ -44,7 +45,7 @@ export class ChartState {
     const sameSeries = this.options.symbol === options.symbol && this.options.baseInterval === options.baseInterval;
     if (sameSeries) { this.options.precision = options.precision; this.mark("overlay"); return this.store.generation; }
     this.options = { ...this.options, ...options, interval: options.baseInterval };
-    this.cache.clear(); this.historyPending = false; this.detachedAppended = 0; this.clearQuery(); this.viewport.setInterval(options.baseInterval); this.viewport.goLive(); this.store.setSeries([]); this.mark("data", "viewport"); return this.store.generation;
+    this.cache.clear(); this.historyPending = false; this.detachedAppended = 0; this.clearQuery(); this.highlightedTime = null; this.viewport.setInterval(options.baseInterval); this.viewport.goLive(); this.store.setSeries([]); this.mark("data", "viewport"); return this.store.generation;
   }
   public applyOptions(options: Partial<Pick<ChartOptions, "theme" | "precision" | "interval">>): void { if (options.theme) this.options.theme = options.theme; if (options.precision !== undefined) this.options.precision = options.precision; if (options.interval && options.interval !== this.options.interval) this.setTimeframe(options.interval); this.mark("data", "overlay"); }
   public setHistory(bars: readonly Bar[]): void { const before = this.store.stats(); this.store.setHistory(bars); const after = this.store.stats(); if (bars.length > 0 && after.bars < bars.length / 2) { const reason = after.invalidDropped > before.invalidDropped ? "invalid bar" : after.duplicatesDropped > before.duplicatesDropped ? "duplicate bars" : "bar limit"; this.setFeedStatus({ ...this.feedStatus, state: "stale", message: `history rejected: ${reason}` }); } this.cache.clear(); this.historyPending = false; this.refreshRightEdge(); this.mark("data", "viewport"); }
@@ -60,13 +61,14 @@ export class ChartState {
   public setAnnotations(annotations: Annotation[]): void { this.annotations = annotations.map((annotation) => ({ ...annotation })); this.mark("overlay"); }
   public setSize(width: number, height: number): void { this.viewport.resize(width, height); if (this.viewport.followLive) this.refreshRightEdge(); this.mark("viewport"); }
   public setCrosshair(position: CrosshairState | null): void { this.crosshair = position && { ...position }; this.mark("overlay"); }
+  public setHighlightedTime(time: number | null): void { this.highlightedTime = time; this.mark("overlay"); }
   public setLastUpdateTime(time: number, connected = true): void { this.lastUpdateTime = time; this.disconnected = !connected; this.mark("overlay"); }
   public setFeedStatus(status: FeedStatus): void { this.feedStatus = { ...status }; this.lastUpdateTime = status.lastEventTime ?? this.lastUpdateTime; this.disconnected = status.state === "disconnected" || status.state === "stale"; this.mark("overlay"); }
   public addDataHealth(marker: DataHealthMarker): void { this.dataHealth.push({ ...marker }); if (this.dataHealth.length > 100) this.dataHealth.shift(); this.mark("overlay"); }
   public query(spec: QuerySpec, range?: { from: number; to: number }): QueryResult { return runQuery(this.currentBars(), this.indicators, spec, range); }
   public ask(text: string): AskResult { this.clearQuery(); const parsed = parseAsk(text); if (parsed.kind !== "answer") return parsed; const range = parsed.allHistory ? undefined : this.viewport.time.visibleTimeRange(); const result = runQuery(this.currentBars(), this.indicators, parsed.spec, range); this.setQueryMarkers([...result.matches.map((match) => ({ t: match.t, values: match.values })), ...(result.hint?.time === undefined ? [] : [{ t: result.hint.time, values: {} }])]); return finishAsk(parsed, result); }
   public setQueryMarkers(markers: QueryMarker[]): void { this.queryMarkers = markers.map((marker) => ({ ...marker, values: { ...marker.values } })); this.mark("overlay"); }
-  public clearQuery(): void { this.queryMarkers = []; this.mark("overlay"); }
+  public clearQuery(): void { this.queryMarkers = []; this.highlightedTime = null; this.mark("overlay"); }
   public inspectRange(range: { from: number; to: number }): RangeInsight { const bars = this.store.read(); const stats = rangeStats(bars, range.from, range.to, bars.filter((bar) => bar.time < range.from)); const insight = interpretRange(stats, analyzeSwings(bars.filter((bar) => bar.time >= range.from && bar.time <= range.to)), findConflicts(bars)); this.rangeSelection = { ...range }; this.rangeInsight = insight; this.mark("overlay"); return insight; }
   public clearRange(): void { this.rangeSelection = null; this.rangeInsight = null; this.mark("overlay"); }
   public focusTime(time: number): void { this.viewport.setRightTime(time); this.mark("viewport"); }
