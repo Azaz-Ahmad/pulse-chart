@@ -1,6 +1,6 @@
-import type { Annotation, Bar, DataHealthMarker, FeedStatus, IndicatorConfig, Interval, Tick, UpdateResult } from "@pulse/core";
+import type { Annotation, Bar, DataHealthMarker, FeedStatus, IndicatorConfig, Interval, QueryResult, QuerySpec, RangeInsight, Tick, UpdateResult } from "@pulse/core";
 
-export type ChartEvent = "update" | "viewport" | "crosshair" | "stats" | "gap" | "needHistory";
+export type ChartEvent = "update" | "viewport" | "crosshair" | "stats" | "gap" | "needHistory" | "rangeInsight";
 export interface ChartCreationOptions { symbol?: string; baseInterval?: Interval; interval?: Interval; precision?: number; theme?: "dark" | "light"; }
 export interface ChartSnapshot { version: number; symbol: string; interval: Interval; bars: readonly Bar[]; }
 export interface ChartApi {
@@ -23,4 +23,9 @@ export interface ChartApi {
   setConnectionStatus(connected: boolean): void;
   destroy(): void;
   resourceCount(): number;
+  query(spec: QuerySpec, options?: { range?: "visible" | { from: number; to: number }; highlight?: boolean; label?: string }): QueryResult;
+  clearQuery(): void;
+  inspectRange(range: { from: number; to: number }): RangeInsight;
+  clearRange(): void;
+  focusTime(time: number): void;
 }

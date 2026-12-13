@@ -15,6 +15,14 @@
       <section class="workspace">
         <div id="chart-host" class="chart-host"></div>
         <aside class="side-panel">
+          <h2>Ask the chart</h2>
+          <div class="ask-controls"><input id="ask-input" placeholder="close above sma 10"><button id="ask-button">Ask</button></div>
+          <p id="ask-help" class="muted"></p>
+          <pre id="ask-spec" class="structured-output"></pre>
+          <div id="ask-results" class="result-chips"></div>
+          <h2>Range Insight</h2>
+          <button id="range-button">Inspect visible range</button>
+          <div id="range-insight" class="structured-output"></div>
           <h2>Feed stats</h2>
           <table><tbody id="stats-table"></tbody></table>
           <h2>Chaos log</h2>

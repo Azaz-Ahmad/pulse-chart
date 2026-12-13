@@ -4,6 +4,7 @@ import { resample } from "../aggregate/resample.js";
 import { intervalMs } from "../types.js";
 import type { Bar, Interval, Tick, UpdateResult } from "../types.js";
 import { Viewport } from "../viewport/viewport.js";
+import { interpretRange, rangeStats, findConflicts, analyzeSwings, runQuery, type QueryResult, type QuerySpec, type RangeInsight } from "../analytics/index.js";
 
 export interface ChartOptions { symbol: string; baseInterval: Interval; interval: Interval; precision: number; theme: "dark" | "light"; }
 export interface IndicatorConfig { type: "sma" | "ema"; period: number; color?: string; }
@@ -11,6 +12,7 @@ export interface Annotation { t: number; kind: "marker" | "band"; label?: string
 export interface CrosshairState { x: number; y: number; time?: number; bar?: Bar; indicators?: Record<string, number | null>; }
 export interface FeedStatus { state: "live" | "reconnecting" | "disconnected" | "stale"; source: "twelvedata" | "sim"; symbol?: string | undefined; live?: boolean | undefined; reason?: string | undefined; lastEventTime?: number | undefined; stats?: Record<string, number>; message?: string | undefined; }
 export interface DataHealthMarker { time: number; kind: "reconnect" | "backfill" | "gap"; detail?: string; }
+export interface QueryMarker { t: number; label?: string | undefined; values: Record<string, number>; }
 export type DirtyFlags = Set<"data" | "viewport" | "overlay">;
 
 /** Owns chart data and presentation state so renderers remain stateless and portable. */
@@ -25,6 +27,9 @@ export class ChartState {
   public disconnected = false;
   public feedStatus: FeedStatus = { state: "disconnected", source: "sim" };
   public dataHealth: DataHealthMarker[] = [];
+  public queryMarkers: QueryMarker[] = [];
+  public rangeSelection: { from: number; to: number } | null = null;
+  public rangeInsight: RangeInsight | null = null;
   public detachedAppended = 0;
   private historyPending = false;
   public readonly dirty: DirtyFlags = new Set(["data", "viewport", "overlay"]);
@@ -54,6 +59,12 @@ export class ChartState {
   public setLastUpdateTime(time: number, connected = true): void { this.lastUpdateTime = time; this.disconnected = !connected; this.mark("overlay"); }
   public setFeedStatus(status: FeedStatus): void { this.feedStatus = { ...status }; this.lastUpdateTime = status.lastEventTime ?? this.lastUpdateTime; this.disconnected = status.state === "disconnected" || status.state === "stale"; this.mark("overlay"); }
   public addDataHealth(marker: DataHealthMarker): void { this.dataHealth.push({ ...marker }); if (this.dataHealth.length > 100) this.dataHealth.shift(); this.mark("overlay"); }
+  public query(spec: QuerySpec, range?: { from: number; to: number }): QueryResult { return runQuery(this.currentBars(), this.indicators, spec, range); }
+  public setQueryMarkers(markers: QueryMarker[]): void { this.queryMarkers = markers.map((marker) => ({ ...marker, values: { ...marker.values } })); this.mark("overlay"); }
+  public clearQuery(): void { this.queryMarkers = []; this.mark("overlay"); }
+  public inspectRange(range: { from: number; to: number }): RangeInsight { const bars = this.store.read(); const stats = rangeStats(bars, range.from, range.to, bars.filter((bar) => bar.time < range.from)); const insight = interpretRange(stats, analyzeSwings(bars.filter((bar) => bar.time >= range.from && bar.time <= range.to)), findConflicts(bars)); this.rangeSelection = { ...range }; this.rangeInsight = insight; this.mark("overlay"); return insight; }
+  public clearRange(): void { this.rangeSelection = null; this.rangeInsight = null; this.mark("overlay"); }
+  public focusTime(time: number): void { this.viewport.setRightTime(time); this.mark("viewport"); }
   public goLive(): void { this.viewport.goLive(); this.refreshRightEdge(); this.detachedAppended = 0; this.mark("viewport", "overlay"); }
   public historyRequest(count = 200): { before: number; count: number } | null { const oldest = this.store.read()[0]; const range = this.viewport.time.visibleTimeRange(); if (!oldest || this.historyPending || range.from > oldest.time + 50 * intervalMs(this.options.interval)) return null; this.historyPending = true; return { before: oldest.time, count }; }
   public clearHistoryRequest(): void { this.historyPending = false; }

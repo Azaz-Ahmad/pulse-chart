@@ -7,6 +7,7 @@ main { width: min(1500px, 100%); margin: 0 auto; padding: 24px; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
 .toolbar-group { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px; border: 1px solid #26313f; border-radius: 6px; }
 button, input { font: inherit; color: #dce4ef; background: #18212d; border: 1px solid #3a4a60; border-radius: 4px; padding: 6px 9px; }
+input[type="number"] { width: 50px; }
 button:hover { background: #243246; }
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; align-items: start; }
 .chart-host { min-height: 60vh; border: 1px solid #26313f; border-radius: 6px; overflow: hidden; }
@@ -19,6 +20,11 @@ td { padding: 4px 0; border-bottom: 1px solid #26313f; }
 td:last-child { text-align: right; color: #f0c674; }
 .chaos-log { margin: 0; padding-left: 20px; font-size: 11px; color: #aebbd0; }
 .chaos-log li { margin: 4px 0; }
+.ask-controls { display: flex; gap: 6px; }
+.ask-controls input { min-width: 0; flex: 1; }
+.muted { color: #9ba9bb; font-size: 12px; }
+.structured-output { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; margin: 8px 0; color: #aebbd0; font-size: 11px; }
+.result-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 @media (max-width: 700px) { main { padding: 14px; } .workspace { grid-template-columns: 1fr; } .side-panel { order: 2; } .chart-host { min-height: 380px; } }
 [data-theme="light"] { color: #243140; background: #f5f7fa; }
 [data-theme="light"] button, [data-theme="light"] input { color: #243140; background: #ffffff; border-color: #c7d0dc; }

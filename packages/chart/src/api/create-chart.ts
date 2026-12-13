@@ -1,4 +1,4 @@
-import { ChartState, InteractionController, type Annotation, type IndicatorConfig } from "@pulse/core";
+import { ChartState, InteractionController, type Annotation, type IndicatorConfig, type QuerySpec } from "@pulse/core";
 import type { Bar, Interval, Tick, UpdateResult } from "@pulse/core";
 import { Disposables } from "../dom/disposables.js";
 import { CanvasHost } from "../dom/canvas-host.js";
@@ -40,6 +40,11 @@ export function createChart(container: HTMLElement, options: ChartCreationOption
     setConnectionStatus(connected) { ensureAlive(); state.setLastUpdateTime(state.lastUpdateTime, connected); scheduler.schedule(); },
     destroy() { if (destroyed) return; destroyed = true; scheduler.cancel(); host.destroy(); disposables.clear(); listeners.clear(); state.setSeries({ symbol: "", baseInterval: "1m", precision: 2 }); },
     resourceCount() { return disposables.count(); },
+    query(spec: QuerySpec, options = {}) { ensureAlive(); const range = options.range === "visible" || options.range === undefined ? state.viewport.time.visibleTimeRange() : options.range; const result = state.query(spec, range); if (options.highlight) state.setQueryMarkers(result.matches.map((match) => ({ ...match, label: options.label }))); scheduler.schedule(); return result; },
+    clearQuery() { ensureAlive(); state.clearQuery(); scheduler.schedule(); },
+    inspectRange(range) { ensureAlive(); const insight = state.inspectRange(range); emit("rangeInsight", insight); scheduler.schedule(); return insight; },
+    clearRange() { ensureAlive(); state.clearRange(); scheduler.schedule(); },
+    focusTime(time) { ensureAlive(); state.focusTime(time); scheduler.schedule(); },
   };
   return api;
 }

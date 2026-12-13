@@ -13,3 +13,4 @@ export * from "./render/theme.js";
 export * from "./render/build-render-model.js";
 export * from "./interaction/gestures.js";
 export * from "./interaction/controller.js";
+export * from "./analytics/index.js";

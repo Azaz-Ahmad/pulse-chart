@@ -6,7 +6,7 @@ export class ServerSimulator {
     const state = this.states.get(symbol) ?? this.createState(symbol);
     const bar = this.nextBar(state, time);
     this.states.set(symbol, state);
-    return { time: bar.time, price: bar.close, volume: 1, seq };
+    return { time: bar.time, price: roundForSymbol(symbol, bar.close), volume: 1, seq };
   }
 
   public history(symbol: string, count: number, before = Date.now(), intervalMs = 60_000): Bar[] {
@@ -15,7 +15,7 @@ export class ServerSimulator {
     const bars: Bar[] = [];
     for (let time = start; time <= before; time += intervalMs) bars.push(this.nextBar(state, time));
     this.states.set(symbol, state);
-    return bars;
+    return bars.map((bar) => roundBar(symbol, bar));
   }
 
   private createState(symbol: string): { seed: number; close: number; time: number } {
@@ -35,3 +35,7 @@ export class ServerSimulator {
 
   private random(state: { seed: number }): number { state.seed = (state.seed * 1_103_515_245 + 12_345) & 0x7fffffff; return state.seed / 0x7fffffff; }
 }
+
+function precisionForSymbol(symbol: string): number { return symbol === "EUR/USD" ? 5 : 2; }
+function roundForSymbol(symbol: string, value: number): number { return Number(value.toFixed(precisionForSymbol(symbol))); }
+function roundBar(symbol: string, bar: Bar): Bar { const open = roundForSymbol(symbol, bar.open); const close = roundForSymbol(symbol, bar.close); const high = Math.max(open, close, roundForSymbol(symbol, bar.high)); const low = Math.min(open, close, roundForSymbol(symbol, bar.low)); return { ...bar, open, high, low, close }; }

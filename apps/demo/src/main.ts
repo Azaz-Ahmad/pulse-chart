@@ -1,12 +1,20 @@
 import { createChart, type ChartApi, type FeedStatus, type Tick, type UpdateResult } from "@pulse/chart";
 import { createFeed, type FeedHandle } from "@pulse/feed";
 import { FeedSimulator } from "./feed/simulator.js";
+import { parseAsk } from "./ask/parse.js";
 import "./styles.css";
 
 const toolbar = document.querySelector<HTMLElement>("#toolbar")!;
 const chartHost = document.querySelector<HTMLElement>("#chart-host")!;
 const statsTable = document.querySelector<HTMLTableSectionElement>("#stats-table")!;
 const chaosLog = document.querySelector<HTMLOListElement>("#chaos-log")!;
+const askInput = document.querySelector<HTMLInputElement>("#ask-input")!;
+const askButton = document.querySelector<HTMLButtonElement>("#ask-button")!;
+const askHelp = document.querySelector<HTMLParagraphElement>("#ask-help")!;
+const askSpec = document.querySelector<HTMLElement>("#ask-spec")!;
+const askResults = document.querySelector<HTMLElement>("#ask-results")!;
+const rangeButton = document.querySelector<HTMLButtonElement>("#range-button")!;
+const rangeInsight = document.querySelector<HTMLElement>("#range-insight")!;
 const simulator = new FeedSimulator();
 const offline = new URLSearchParams(location.search).has("offline");
 const development = location.hostname === "localhost" || location.hostname === "127.0.0.1";
@@ -26,7 +34,7 @@ function startChart(): void {
   chart.subscribe("stats", (value) => updateStats(value));
   chart.subscribe("update", (value) => { const result = value as UpdateResult; if (!isRejected(result)) lastUpdateAt = Date.now(); updateStats(); });
   chart.subscribe("gap", () => chart.markDataHealth({ time: Date.now(), kind: "gap", detail: "missing interval" }));
-  if (offline) { const bars = simulator.history(2_000); generation = chart.setSeries({ symbol, baseInterval: "1m", precision: precisionForBars(bars) }); chart.setHistory(bars); currentStatus = { state: "live", source: "sim", reason: "offline mode", lastEventTime: Date.now() }; chart.setFeedStatus(currentStatus); }
+  if (offline) { const bars = simulator.history(2_000, Date.now(), symbol); generation = chart.setSeries({ symbol, baseInterval: "1m", precision: precisionForBars(bars) }); chart.setHistory(bars); currentStatus = { state: "live", source: "sim", reason: "offline mode", lastEventTime: Date.now() }; chart.setFeedStatus(currentStatus); }
   else connectFeed();
 }
 
@@ -44,7 +52,7 @@ function connectFeed(): void {
       chart.setFeedStatus(status);
       if (status.message?.startsWith("history unavailable") && development && fallbackGeneration !== generation) {
         fallbackGeneration = generation;
-        const fallbackBars = simulator.history(2_000);
+        const fallbackBars = simulator.history(2_000, Date.now(), symbol);
         generation = chart.setSeries({ symbol, baseInterval: "1m", precision: precisionForBars(fallbackBars) });
         chart.setHistory(fallbackBars);
         historyLoaded = true;
@@ -82,6 +90,9 @@ function updateStats(value?: unknown): void {
   statsTable.replaceChildren(...rows.map(([label, result]) => { const row = document.createElement("tr"); const name = document.createElement("td"); const valueCell = document.createElement("td"); name.textContent = label; valueCell.textContent = result; row.append(name, valueCell); return row; }));
 }
 
+function runAsk(): void { const parsed = parseAsk(askInput.value); askHelp.textContent = parsed.spec ? parsed.explanation : `${parsed.explanation} Supported: ${parsed.supported.join("; ")}`; askSpec.textContent = parsed.spec ? JSON.stringify(parsed.spec, null, 2) : ""; askResults.replaceChildren(); if (!parsed.spec) return; const result = chart.query(parsed.spec, { range: "visible", highlight: true, label: "Q" }); const count = document.createElement("span"); count.textContent = `${result.counts.matched}/${result.counts.closed} matches`; askResults.append(count); for (const match of result.matches) { const chip = document.createElement("button"); chip.textContent = formatLocalTime(match.t); chip.title = JSON.stringify(match.values); chip.onclick = () => chart.focusTime(match.t); askResults.append(chip); } }
+function showRangeInsight(): void { const insight = chart.inspectRange(chart.getVisibleRange()); const verified = document.createElement("div"); verified.textContent = `Verified: change ${insight.stats.changePct.toFixed(2)}%, high ${insight.stats.high.value.toFixed(2)}, low ${insight.stats.low.value.toFixed(2)}, drawdown ${insight.stats.maxDrawdown.value.toFixed(2)}%, up/down ${insight.stats.up}/${insight.stats.down}`; const structure = document.createElement("div"); structure.textContent = `Structure: ${insight.swings.structure}; ${insight.swings.confirmed.length} confirmed swings`; const conflicts = document.createElement("div"); conflicts.textContent = insight.conflicts.length ? `Conflicts: ${insight.conflicts.map((conflict) => `${conflict.kind} (${conflict.count})`).join(", ")}` : "Conflicts: none detected"; const details = document.createElement("div"); details.textContent = insight.lines.join(" "); const high = document.createElement("button"); high.textContent = "High"; high.onclick = () => chart.focusTime(insight.stats.high.time); const low = document.createElement("button"); low.textContent = "Low"; low.onclick = () => chart.focusTime(insight.stats.low.time); rangeInsight.replaceChildren(Object.assign(document.createElement("strong"), { textContent: insight.headline }), verified, structure, conflicts, details, high, low); }
+
 function log(message: string): void { const item = document.createElement("li"); item.textContent = message; chaosLog.prepend(item); while (chaosLog.children.length > 8) chaosLog.lastElementChild?.remove(); }
 function formatLocalTime(time: number): string { return new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
 function group(label: string): HTMLElement { const element = document.createElement("div"); element.className = "toolbar-group"; element.setAttribute("aria-label", label); toolbar.append(element); return element; }
@@ -100,4 +111,7 @@ for (const availableSymbol of ["BTC/USD", "ETH/USD", "EUR/USD"]) { const element
 updateSymbolButtons();
 function selectSymbol(nextSymbol: string): void { if (nextSymbol === symbol) return; symbol = nextSymbol; generation = chart.setSeries({ symbol, baseInterval: "1m", precision: 2 }); feed?.setSymbol(symbol); chart.markDataHealth({ time: Date.now(), kind: "reconnect", detail: `switched to ${symbol}` }); log(`switched symbol to ${symbol}`); }
 function updateSymbolButtons(): void { for (const [availableSymbol, element] of symbolButtons) { const status = symbolAvailability.get(availableSymbol); element.textContent = `${availableSymbol} · ${status?.live === false ? "history only" : "live"}`; element.title = status?.reason ?? "Live availability pending"; element.classList.toggle("active", availableSymbol === symbol); } }
+askButton.onclick = runAsk;
+askInput.onkeydown = (event) => { if (event.key === "Enter") runAsk(); };
+rangeButton.onclick = showRangeInsight;
 startChart();
