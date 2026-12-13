@@ -8,7 +8,9 @@ const commands = [
 const pnpm = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const children = [];
 for (const [, args] of commands) {
-  const child = spawn(pnpm, args, { stdio: "inherit" });
+  const child = process.platform === "win32"
+    ? spawn(["pnpm", ...args].join(" "), { shell: true, stdio: "inherit" })
+    : spawn(pnpm, args, { stdio: "inherit" });
   children.push(child);
   if (args.at(-1) === "build") await new Promise((resolve, reject) => { child.once("exit", (code) => code === 0 ? resolve() : reject(new Error(`${pnpm} ${args.join(" ")} failed`))); });
 }
