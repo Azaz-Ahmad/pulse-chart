@@ -22,13 +22,13 @@ The free Render instance sleeps after 15 minutes of inactivity; the first load c
 | 1. Live feed, scales, and edge cases | [Live demo](https://pulse-chart.onrender.com); use Ask the Chart, Range Insight, Feed Health, and Reliability Lab → Duplicate / Out-of-order burst / Disconnect → reconnect / Destroy ×20. See [core tests](packages/core/tests/core.test.ts) and [feed tests](packages/feed/tests/feed.test.ts). |
 | 2. Public API, integration, and resource cleanup | [TypeScript example](examples/typescript.ts), [vanilla example](examples/vanilla-js.html), [iframe example](examples/iframe-embed.html), [API docs](docs/API.md), and [lifecycle tests](packages/chart/tests/lifecycle.test.ts). |
 | 3. Architecture and portability | [Architecture](docs/ARCHITECTURE.md), [core package](packages/core/), [RenderModel](packages/core/src/render/), [canvas renderer](packages/renderer-canvas/), and [multiple-instance example](examples/multiple-instances.html). |
-| 4. Product judgment, UX, and innovation | Live demo controls Ask the Chart, Range Insight, Feed Health, and Reliability Lab; see [research](docs/RESEARCH.md) and [evidence screenshots](docs/evidence/). |
+| 4. Product judgment, UX, and innovation | On the [live demo](https://pulse-chart.onrender.com), use Ask the Chart, Range Insight, Feed Health, and Reliability Lab; see [research](docs/RESEARCH.md). |
 | 5. Engineering decision-making | [Decisions log](docs/DECISIONS.md), [verification guide](docs/VERIFICATION.md), [benchmarks](docs/BENCHMARKS.md), and [code walkthrough](docs/CODE-WALKTHROUGH.md). |
-| 6. Data hygiene | [API data-hygiene statement](docs/API.md), [lifecycle data-hygiene tests](packages/chart/tests/lifecycle.test.ts), server-side planner/feed code, and [evidence screenshots](docs/evidence/). |
+| 6. Data hygiene | On the [live demo](https://pulse-chart.onrender.com), open Ask the Chart and Reliability Lab → Destroy ×20; also see the [API data-hygiene statement](docs/API.md), [lifecycle data-hygiene tests](packages/chart/tests/lifecycle.test.ts), and server-side planner/feed code. |
 
-The exact verification commands and screenshot placeholders are collected in [docs/VERIFICATION.md](docs/VERIFICATION.md).
+The exact verification commands and live-demo steps are collected in [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
-![Screenshot placeholder](docs/screenshot-placeholder.png)
+Verify the running product at the [live demo](https://pulse-chart.onrender.com): use Ask the Chart, Range Insight, Feed Health, and Reliability Lab.
 
 ## Features
 
