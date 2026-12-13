@@ -17,4 +17,12 @@ describe("HistoryService", () => {
     expect(two.cache).toBe("in-flight-shared");
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+
+  it("serves seeded 1m history from memory", async () => {
+    const service = new HistoryService({ apiKey: "test", mode: "sim", symbols: ["BTC/USD"] }, new ServerSimulator(), () => "sim", () => {});
+    await service.seed();
+    const result = await service.get({ symbol: "BTC/USD", count: 2, interval: "1m", before: Date.now(), latestPage: true });
+    expect(result.source).toBe("memory");
+    expect(result.bars).toHaveLength(2);
+  });
 });

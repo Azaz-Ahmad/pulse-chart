@@ -28,6 +28,9 @@ let chart: ChartApi;
 let lastUpdateAt = 0;
 let currentStatus: FeedStatus = { state: "disconnected", source: "sim" };
 let loadedBars: Bar[] = [];
+const seriesCache = new Map<string, Bar[]>();
+const loadStartedAt = new Map<string, number>();
+let prefetched = false;
 type DemoStats = { bars: number; duplicatesDropped: number; lateFixes: number; staleRejected: number; obsoleteRejected: number; invalidDropped: number; gaps: number };
 let latestStats: DemoStats = { bars: 0, duplicatesDropped: 0, lateFixes: 0, staleRejected: 0, obsoleteRejected: 0, invalidDropped: 0, gaps: 0 };
 let logEntries: Array<{ time: string; message: string; count: number }> = [];
@@ -74,28 +77,34 @@ function connectFeed(): void {
       }
       updateStats();
     },
-    onBackfill: (bars) => {
+    onBackfill: (bars, meta) => {
       if (!bars.length) return;
-      if (!historyLoaded || fallbackUsed) {
+      const readyMs = loadStartedAt.has(symbol) ? Date.now() - loadStartedAt.get(symbol)! : undefined;
+      if (!historyLoaded || fallbackUsed || meta?.cached) {
         generation = chart.setSeries({ symbol, baseInterval: "1m", precision: precisionForBars(bars) });
         chart.setHistory(bars);
         loadedBars = bars.slice();
+        seriesCache.set(symbol, bars.slice());
         historyLoaded = true;
         currentStatus = { ...currentStatus, state: "live", source: "twelvedata", symbol, reason: undefined, message: undefined };
         chart.setFeedStatus(currentStatus);
         fallbackUsed = false;
-        log(`backfilled ${bars.length} bars`);
+        if (readyMs !== undefined) log(`${symbol} ready in ${readyMs} ms (${meta?.source ?? "upstream"})`);
+        else log(`backfilled ${bars.length} bars`);
       } else {
         chart.applyOptions({ precision: precisionForBars(bars) });
         const added = chart.fillGap(bars);
         if (added > 0) loadedBars = [...loadedBars, ...bars].sort((left, right) => left.time - right.time);
-        log(`backfilled ${added} bars`);
+        if (added > 0) log(`backfilled ${added} bars`);
       }
+      if (!prefetched) { prefetched = true; void prefetchSymbols(); }
     },
   });
 }
 
 function precisionForBars(bars: readonly { open: number; high: number; low: number; close: number }[]): number { let precision = 0; for (const bar of bars) for (const value of [bar.open, bar.high, bar.low, bar.close]) { const text = String(value); const decimal = text.indexOf("."); if (decimal >= 0) precision = Math.max(precision, text.length - decimal - 1); } return Math.min(5, precision); }
+
+async function prefetchSymbols(): Promise<void> { for (const nextSymbol of ["BTC/USD", "ETH/USD", "SOL/USD"]) { if (nextSymbol === symbol || seriesCache.has(nextSymbol)) continue; try { const response = await fetch(`/history?symbol=${encodeURIComponent(nextSymbol)}&interval=1m&count=2000`); if (!response.ok) continue; const bars = await response.json() as Bar[]; if (bars.length) seriesCache.set(nextSymbol, bars.slice()); } catch { /* The active feed remains the source of truth if prefetch is unavailable. */ } } }
 
 function updateStats(value?: unknown): void {
   const stats = value as { bars?: number; duplicatesDropped?: number; lateFixes?: number; staleRejected?: number; obsoleteRejected?: number; invalidDropped?: number; gaps?: unknown[] } | undefined;
@@ -153,10 +162,11 @@ const lifecycle = group("Lifecycle", testLabToolbar); button(lifecycle, "Mobile 
 const symbolGroup = group("Symbols");
 for (const availableSymbol of ["BTC/USD", "ETH/USD", "SOL/USD"]) { const element = document.createElement("button"); element.onclick = () => selectSymbol(availableSymbol); symbolButtons.set(availableSymbol, element); symbolGroup.append(element); }
 updateSymbolButtons();
-function selectSymbol(nextSymbol: string): void { if (nextSymbol === symbol) return; symbol = nextSymbol; loadedBars = []; generation = chart.setSeries({ symbol, baseInterval: "1m", precision: 2 }); feed?.setSymbol(symbol); chart.markDataHealth({ time: Date.now(), kind: "reconnect", detail: `switched to ${symbol}` }); log(`switched symbol to ${symbol}`); }
+function selectSymbol(nextSymbol: string): void { if (nextSymbol === symbol) return; symbol = nextSymbol; loadStartedAt.set(symbol, Date.now()); const cached = seriesCache.get(symbol); loadedBars = cached?.slice() ?? []; generation = chart.setSeries({ symbol, baseInterval: "1m", precision: cached ? precisionForBars(cached) : 2 }); if (cached?.length) chart.setHistory(cached); feed?.setSymbol(symbol); chart.markDataHealth({ time: Date.now(), kind: "reconnect", detail: `switched to ${symbol}` }); log(`switched symbol to ${symbol}${cached?.length ? " (cached)" : ""}`); }
 function updateSymbolButtons(): void { for (const [availableSymbol, element] of symbolButtons) { const status = symbolAvailability.get(availableSymbol); const label = status?.reason === "market closed" ? "market closed" : status?.live === false ? "unavailable" : status?.live === true ? "live" : currentStatus.source === "sim" ? "sim" : "pending"; element.textContent = `${availableSymbol} · ${label}`; element.title = status?.reason ?? "Live availability pending"; element.classList.toggle("active", availableSymbol === symbol); } }
 askButton.onclick = runAsk;
 askInput.onkeydown = (event) => { if (event.key === "Enter") runAsk(); };
 rangeButton.onclick = showRangeInsight;
 for (const phrase of ["close above sma 10", "biggest candles", "longest recovery after a drop"]) { const example = document.createElement("button"); example.textContent = phrase; example.title = `Run: ${phrase}`; example.onclick = () => { askInput.value = phrase; runAsk(); }; askExamples.append(example); }
+loadStartedAt.set(symbol, Date.now());
 startChart();

@@ -12,7 +12,7 @@ import { getTwelveDataRelay, type TwelveDataRelay, type TwelveDataSymbolStatus }
 const config = readConfig();
 const simulator = new ServerSimulator();
 const simulatorSymbols = new Map<string, string>();
-const clients = new Map<WebSocket, { symbol: string; clientId: string }>();
+const clients = new Map<WebSocket, { symbol: string; clientId: string; generation: number }>();
 const symbolWatchers = new Map<string, number>();
 const symbolLiveStatus = new Map<string, TwelveDataSymbolStatus>();
 const sequences = new Map<string, number>();
@@ -23,15 +23,15 @@ const mimeTypes: Record<string, string> = { ".html": "text/html; charset=utf-8",
 
 const sourceFor = (symbol: string): "twelvedata" | "sim" => config.mode === "sim" || simulatorSymbols.has(symbol) ? "sim" : "twelvedata";
 const sourceReason = (symbol: string): string | undefined => simulatorSymbols.get(symbol) ?? config.sourceReason;
-const json = (response: ServerResponse, value: unknown, status = 200): void => { response.writeHead(status, { "content-type": "application/json", "access-control-allow-origin": "*" }); response.end(JSON.stringify(value)); };
+const json = (response: ServerResponse, value: unknown, status = 200, headers: Record<string, string> = {}): void => { response.writeHead(status, { "content-type": "application/json", "access-control-allow-origin": "*", ...headers }); response.end(JSON.stringify(value)); };
 const nextSequence = (symbol: string): number => { const next = (sequences.get(symbol) ?? 0) + 1; sequences.set(symbol, next); return next; };
 
 function broadcast(message: unknown, symbol?: string): void { const encoded = JSON.stringify(message); for (const [client, subscription] of clients) if (!symbol || subscription.symbol === symbol) client.send(encoded); }
 function addWatcher(symbol: string): void { symbolWatchers.set(symbol, (symbolWatchers.get(symbol) ?? 0) + 1); }
 function removeWatcher(symbol: string): boolean { const count = Math.max(0, (symbolWatchers.get(symbol) ?? 1) - 1); if (count === 0) symbolWatchers.delete(symbol); else symbolWatchers.set(symbol, count); return count === 0; }
-function broadcastTick(symbol: string, sourceTick: Tick): void { if (config.mode === "twelvedata" && sourceFor(symbol) !== "twelvedata") return; const sequence = nextSequence(symbol); for (const [client, subscription] of clients) { if (subscription.symbol !== symbol) continue; const plan = chaos.get(subscription.clientId); if (plan && (plan.symbol === undefined || plan.symbol === symbol)) chaos.delete(subscription.clientId); if (plan?.action === "disconnect") { client.close(); continue; } const tick = { type: "tick", symbol, source: sourceFor(symbol), ...sourceTick, seq: sequence }; if (plan?.action === "gap") tick.time += (plan.n ?? 3) * 60_000; if (plan?.action === "out-of-order") tick.time -= (plan.n ?? 3) * 60_000; const count = plan?.action === "burst" ? Math.max(1, plan.n ?? 50) : plan?.action === "duplicate" ? 2 : 1; for (let index = 0; index < count; index += 1) client.send(JSON.stringify(tick)); } }
+function broadcastTick(symbol: string, sourceTick: Tick): void { if (config.mode === "twelvedata" && sourceFor(symbol) !== "twelvedata") return; historyService.applyTick(symbol, sourceTick); const sequence = nextSequence(symbol); for (const [client, subscription] of clients) { if (subscription.symbol !== symbol) continue; const plan = chaos.get(subscription.clientId); if (plan && (plan.symbol === undefined || plan.symbol === symbol)) chaos.delete(subscription.clientId); if (plan?.action === "disconnect") { client.close(); continue; } const tick = { type: "tick", symbol, source: sourceFor(symbol), generation: subscription.generation, ...sourceTick, seq: sequence }; if (plan?.action === "gap") tick.time += (plan.n ?? 3) * 60_000; if (plan?.action === "out-of-order") tick.time -= (plan.n ?? 3) * 60_000; const count = plan?.action === "burst" ? Math.max(1, plan.n ?? 50) : plan?.action === "duplicate" ? 2 : 1; for (let index = 0; index < count; index += 1) client.send(JSON.stringify(tick)); } }
 function switchSymbolToSimulator(symbol: string, reason: string): void { simulatorSymbols.set(symbol, reason); relay?.unsubscribe(symbol); broadcast({ type: "status", state: "stale", source: "sim", reason }, symbol); }
-const relay: TwelveDataRelay | null = config.mode === "twelvedata" ? getTwelveDataRelay(config, (symbol, tick) => broadcastTick(symbol, tick), (state, reason) => { for (const symbol of symbolWatchers.keys()) if (sourceFor(symbol) === "twelvedata") { const liveStatus = symbolLiveStatus.get(symbol); broadcast({ type: "status", state, source: "twelvedata", symbol, live: liveStatus?.live, reason: liveStatus?.live === false ? liveStatus.reason : reason }, symbol); } }, (status) => { const adjusted = isForexMarketClosed(status.symbol) ? { ...status, live: false, reason: "market closed" } : status; symbolLiveStatus.set(adjusted.symbol, adjusted); broadcast({ type: "symbol-status", ...adjusted }, adjusted.symbol); }) : null;
+const relay: TwelveDataRelay | null = config.mode === "twelvedata" ? getTwelveDataRelay(config, (symbol, tick) => broadcastTick(symbol, tick), (state, reason) => { if (state === "reconnecting") void historyService.refreshLatest(symbolWatchers.keys()); for (const symbol of symbolWatchers.keys()) if (sourceFor(symbol) === "twelvedata") { const liveStatus = symbolLiveStatus.get(symbol); broadcast({ type: "status", state, source: "twelvedata", symbol, live: liveStatus?.live, reason: liveStatus?.live === false ? liveStatus.reason : reason }, symbol); } }, (status) => { const adjusted = isForexMarketClosed(status.symbol) ? { ...status, live: false, reason: "market closed" } : status; symbolLiveStatus.set(adjusted.symbol, adjusted); broadcast({ type: "symbol-status", ...adjusted }, adjusted.symbol); }) : null;
 
 const historyService = new HistoryService(config, simulator, sourceFor, (symbol, reason) => switchSymbolToSimulator(symbol, reason));
 
@@ -50,8 +50,8 @@ async function handleHttp(request: IncomingMessage, response: ServerResponse): P
     const latestPage = beforeParam === null && start === undefined && end === undefined;
     try {
       const result = await historyService.get({ symbol, count, interval, before, latestPage, ...(start === undefined ? {} : { start }), ...(end === undefined ? {} : { end }) });
-      console.log(`history response symbol=${symbol} bars=${result.bars.length} cache=${result.cache}`);
-      json(response, result.bars);
+      console.log(`history response symbol=${symbol} bars=${result.bars.length} cache=${result.cache} source=${result.source}`);
+      json(response, result.bars, 200, { "X-History-Source": result.source, "X-Last-Bar": String(result.bars.at(-1)?.time ?? "") });
     } catch (error) {
       const reason = error instanceof Error ? error.message : "history unavailable";
       const cache = typeof error === "object" && error !== null && "cache" in error ? String((error as { cache: unknown }).cache) : "miss";
@@ -71,19 +71,19 @@ const server = createServer((request, response) => { void handleHttp(request, re
 const sockets = new WebSocketServer({ server, path: "/stream" });
 sockets.on("connection", (client) => {
   if (clients.size >= 50) { client.close(1013, "too many clients"); return; }
-  clients.set(client, { symbol: "", clientId: `server-${Date.now()}-${Math.random().toString(36).slice(2)}` });
+  clients.set(client, { symbol: "", clientId: `server-${Date.now()}-${Math.random().toString(36).slice(2)}`, generation: 0 });
   client.on("message", (raw) => {
     try {
-      const message = JSON.parse(raw.toString()) as { type: string; symbol: string; clientId?: string };
+      const message = JSON.parse(raw.toString()) as { type: string; symbol: string; clientId?: string; generation?: number };
       if (message.type !== "subscribe") return;
       const previous = clients.get(client)?.symbol;
       if (previous && previous !== message.symbol && removeWatcher(previous) && relay && !config.symbols.includes(previous)) relay.unsubscribe(previous);
       if (!previous || previous !== message.symbol) addWatcher(message.symbol);
       const current = clients.get(client);
-      clients.set(client, { symbol: message.symbol, clientId: message.clientId ?? current?.clientId ?? `server-${Date.now()}` });
+      clients.set(client, { symbol: message.symbol, clientId: message.clientId ?? current?.clientId ?? `server-${Date.now()}`, generation: message.generation ?? (current?.generation ?? 0) });
       if (relay && sourceFor(message.symbol) === "twelvedata" && !config.symbols.includes(message.symbol) && (symbolWatchers.get(message.symbol) ?? 0) === 1) relay.subscribe(message.symbol);
       const marketClosed = isForexMarketClosed(message.symbol);
-      client.send(JSON.stringify({ type: "status", state: marketClosed ? "stale" : "live", source: sourceFor(message.symbol), ...(marketClosed ? { reason: "market closed" } : sourceReason(message.symbol) ? { reason: sourceReason(message.symbol) } : {}) }));
+      client.send(JSON.stringify({ type: "status", state: marketClosed ? "stale" : "live", source: sourceFor(message.symbol), generation: message.generation ?? current?.generation ?? 0, ...(marketClosed ? { reason: "market closed" } : sourceReason(message.symbol) ? { reason: sourceReason(message.symbol) } : {}) }));
       const liveStatus = symbolLiveStatus.get(message.symbol);
       if (liveStatus) client.send(JSON.stringify({ type: "symbol-status", ...liveStatus }));
       for (const configuredSymbol of config.symbols) { const configuredStatus = symbolLiveStatus.get(configuredSymbol); if (configuredStatus && configuredSymbol !== message.symbol) client.send(JSON.stringify({ type: "symbol-status", ...configuredStatus })); }
@@ -91,10 +91,9 @@ sockets.on("connection", (client) => {
   });
   client.on("close", () => { const subscription = clients.get(client); if (subscription?.symbol && removeWatcher(subscription.symbol) && relay && !config.symbols.includes(subscription.symbol)) relay.unsubscribe(subscription.symbol); clients.delete(client); });
 });
-if (relay) for (const symbol of config.symbols) relay.subscribe(symbol);
 setInterval(() => { for (const symbol of config.symbols) if (sourceFor(symbol) === "sim") broadcastTick(symbol, simulator.tick(symbol)); }, 1_000);
 setInterval(() => broadcast({ type: "heartbeat", t: Date.now() }), 5_000);
-server.listen(config.port, "0.0.0.0", () => { console.log(config.mode === "twelvedata" ? "feed source: twelvedata" : `feed source: sim (reason: ${config.sourceReason})`); console.log(`feed-server listening on ${config.port} (${config.mode})`); });
+void historyService.seed(config.symbols).finally(() => { if (relay) for (const symbol of config.symbols) relay.subscribe(symbol); server.listen(config.port, "0.0.0.0", () => { console.log(config.mode === "twelvedata" ? "feed source: twelvedata" : `feed source: sim (reason: ${config.sourceReason})`); console.log(`feed-server listening on ${config.port} (${config.mode})`); }); });
 const shutdown = (): void => { relay?.close(); server.close(() => process.exit(0)); };
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
