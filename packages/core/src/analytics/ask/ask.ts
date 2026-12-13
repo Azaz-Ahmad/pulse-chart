@@ -2,7 +2,7 @@ import type { QueryResult, QuerySpec } from "../query.js";
 
 export interface AskFact { label: string; value: string | number; }
 export type AskResult =
-  | { kind: "answer"; text: string; spec: QuerySpec; facts: AskFact[]; evidence: number[] }
+  | { kind: "answer"; text: string; spec: QuerySpec; facts: AskFact[]; evidence: number[]; suggestions?: string[] }
   | { kind: "clarify"; question: string; options: Array<{ label: string; spec: QuerySpec }> }
   | { kind: "unsupported"; text: string; suggestions: string[] };
 
@@ -58,6 +58,8 @@ export function finishAsk(parsed: ParsedAsk, result?: QueryResult): AskResult {
 export function finishQuery(spec: QuerySpec, query: QueryResult, title = "Query result", scope = "the visible range", assumption?: string): AskResult {
   const facts: AskFact[] = [{ label: "Closed candles", value: query.counts.closed }, { label: "Matches", value: query.counts.matched }, { label: "Forming candle", value: "excluded" }];
   if (assumption) facts.push({ label: "Assumption", value: assumption });
+  if (query.hint) facts.push({ label: query.hint.label, value: query.hint.value });
   const share = query.counts.closed === 0 ? 0 : Math.round((query.counts.matched / query.counts.closed) * 100);
-  return { kind: "answer", text: `${title}: ${query.counts.matched} of ${query.counts.closed} closed candles (${share}%) in ${scope}. The forming candle was excluded.`, spec, facts, evidence: query.matches.map((match) => match.t) };
+  const evidence = [...query.matches.map((match) => match.t), ...(query.hint?.time === undefined ? [] : [query.hint.time])];
+  return { kind: "answer", text: `${title}: ${query.counts.matched} of ${query.counts.closed} closed candles (${share}%) in ${scope}. The forming candle was excluded.`, spec, facts, evidence, ...(query.hint?.suggestion ? { suggestions: [query.hint.suggestion] } : {}) };
 }

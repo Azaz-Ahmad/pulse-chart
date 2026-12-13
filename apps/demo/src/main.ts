@@ -122,20 +122,24 @@ function renderAskAnswer(result: Extract<AskResult, { kind: "answer" }>, origin:
   askHelp.textContent = result.text;
   const facts = document.createElement("ul");
   for (const fact of result.facts) { const item = document.createElement("li"); item.textContent = `${fact.label}: ${fact.value}`; facts.append(item); }
-  const details = document.createElement("details"); const summary = document.createElement("summary"); summary.textContent = "How I answered"; const source = document.createElement("p"); source.textContent = origin; const spec = document.createElement("pre"); spec.textContent = JSON.stringify(result.spec, null, 2); details.append(summary, source, spec);
+  const details = document.createElement("details"); const summary = document.createElement("summary"); summary.textContent = "How I answered"; const source = document.createElement("p"); source.textContent = origin; const specBox = document.createElement("div"); specBox.className = "spec-box"; const spec = document.createElement("pre"); spec.textContent = JSON.stringify(result.spec, null, 2); const copy = document.createElement("button"); copy.className = "copy-spec"; copy.textContent = "Copy"; copy.onclick = () => { void copySpec(spec.textContent ?? "", copy); }; specBox.append(copy, spec); details.append(summary, source, specBox);
   const evidence = document.createElement("div"); evidence.textContent = `${result.evidence.length} evidence marker${result.evidence.length === 1 ? "" : "s"}`;
-  askResults.replaceChildren(facts, details, evidence); askSpec.textContent = "";
+  const badge = document.createElement("span"); badge.className = "ask-origin-badge"; badge.textContent = origin; askResults.replaceChildren(badge, facts, details, evidence); if (result.suggestions?.length) appendSuggestions(result.suggestions); askSpec.textContent = "";
 }
 
 function renderAskClarification(result: Extract<AskResult, { kind: "clarify" }>, origin: string): void {
   askHelp.textContent = `${result.question} (${origin})`;
-  askResults.replaceChildren(...result.options.map((option) => { const chip = document.createElement("button"); chip.textContent = option.label; chip.onclick = () => { const query = chart.query(option.spec, { range: "visible", highlight: true, label: option.label }); askHelp.textContent = `${option.label}: ${query.counts.matched} matches`; }; return chip; }));
+  const badge = document.createElement("span"); badge.className = "ask-origin-badge"; badge.textContent = origin; const options = result.options.map((option) => { const chip = document.createElement("button"); chip.textContent = option.label; chip.onclick = () => { const query = chart.query(option.spec, { range: "visible", highlight: true, label: option.label }); askHelp.textContent = `${option.label}: ${query.counts.matched} matches`; }; return chip; }); askResults.replaceChildren(badge, ...options);
 }
 
 function renderSuggestions(suggestions: string[]): void {
   const chips = suggestions.map((suggestion) => { const chip = document.createElement("button"); chip.textContent = suggestion; chip.title = `Ask: ${suggestion}`; chip.onclick = () => { askInput.value = suggestion; void runAsk(); }; return chip; });
   askResults.replaceChildren(...chips);
 }
+
+function appendSuggestions(suggestions: string[]): void { const chips = document.createElement("div"); chips.className = "result-chips ask-suggestions"; for (const suggestion of suggestions) { const chip = document.createElement("button"); chip.textContent = suggestion; chip.title = `Ask: ${suggestion}`; chip.onclick = () => { askInput.value = suggestion; void runAsk(); }; chips.append(chip); } askResults.append(chips); }
+async function copySpec(value: string, button: HTMLButtonElement): Promise<void> { try { if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(value); else copyWithSelection(value); } catch { copyWithSelection(value); } button.textContent = "Copied ✓"; window.setTimeout(() => { button.textContent = "Copy"; }, 1_500); }
+function copyWithSelection(value: string): void { const textarea = document.createElement("textarea"); textarea.value = value; textarea.style.position = "fixed"; textarea.style.opacity = "0"; document.body.append(textarea); textarea.select(); document.execCommand("copy"); textarea.remove(); }
 
 async function runAsk(): Promise<void> {
   const result = chart.ask(askInput.value);

@@ -64,4 +64,23 @@ describe("Ask the Chart parser", () => {
       if (result.kind === "answer") { expect(result.evidence).toEqual([60_000]); expect(result.facts).toContainEqual({ label: "Forming candle", value: "excluded" }); }
     }
   });
+
+  it("explains a zero-match drop filter with one deterministic hint", () => {
+    const bars: Bar[] = [
+      { time: 0, open: 10, high: 10, low: 10, close: 10 },
+      { time: 60_000, open: 10, high: 10, low: 9.8, close: 9.8 },
+      { time: 120_000, open: 9.8, high: 9.8, low: 9.7, close: 9.7 },
+    ];
+    const parsed = parseAsk("drops more than 10%");
+    expect(parsed.kind).toBe("answer");
+    if (parsed.kind === "answer") {
+      const result = finishAsk(parsed, runQuery(bars, [], parsed.spec));
+      expect(result.kind).toBe("answer");
+      if (result.kind === "answer") {
+        expect(result.facts).toContainEqual(expect.objectContaining({ label: "Largest drop in view" }));
+        expect(result.evidence).toEqual([60_000]);
+        expect(result.suggestions).toEqual(["drops > 3.0%"]);
+      }
+    }
+  });
 });

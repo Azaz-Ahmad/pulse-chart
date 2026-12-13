@@ -13,7 +13,8 @@ export type QuerySpec = (
   | { kind: "sequence"; first: { type: "down_streak" | "up_streak"; min: number }; then: { type: "up_streak" | "down_streak"; min: number }; rankBy: "then_length" | "recovery_pct"; limit: number }) & { assumption?: string };
 
 export interface QueryMatch { t: number; values: Record<string, number>; }
-export interface QueryResult { matches: QueryMatch[]; counts: { closed: number; matched: number }; runs: Array<{ from: number; to: number; length: number }>; longestRun: number; excludedForming: boolean; errors?: string[]; }
+export interface QueryHint { label: string; value: string; time?: number; suggestion?: string; }
+export interface QueryResult { matches: QueryMatch[]; counts: { closed: number; matched: number }; runs: Array<{ from: number; to: number; length: number }>; longestRun: number; excludedForming: boolean; errors?: string[]; hint?: QueryHint; }
 
 interface EvaluatedBar { bar: Bar; values: Record<string, number>; index: number; }
 
@@ -23,10 +24,8 @@ export function runQuery(bars: readonly Bar[], indicators: readonly IndicatorCon
   if (errors.length > 0) return { matches: [], counts: { closed: 0, matched: 0 }, runs: [], longestRun: 0, excludedForming: bars.length > 0, errors };
   const closed = bars.slice(0, Math.max(0, bars.length - 1)).filter((bar) => !range || (bar.time >= range.from && bar.time <= range.to));
   const evaluated = evaluateBars(closed, requiredIndicators(indicators, spec));
-  if (spec.kind === "latest") return latestQuery(evaluated, bars.length > closed.length);
-  if (spec.kind === "filter") return filterQuery(evaluated, spec, bars.length > closed.length);
-  if (spec.kind === "extreme") return extremeQuery(evaluated, spec, bars.length > closed.length);
-  return sequenceQuery(evaluated, spec, bars.length > closed.length);
+  const result = spec.kind === "latest" ? latestQuery(evaluated, bars.length > closed.length) : spec.kind === "filter" ? filterQuery(evaluated, spec, bars.length > closed.length) : spec.kind === "extreme" ? extremeQuery(evaluated, spec, bars.length > closed.length) : sequenceQuery(evaluated, spec, bars.length > closed.length);
+  return addZeroMatchHint(result, evaluated, spec);
 }
 
 function latestQuery(bars: EvaluatedBar[], excludedForming: boolean): QueryResult {
@@ -86,3 +85,15 @@ function contiguousRuns(bars: EvaluatedBar[], matching: boolean[]): Array<{ from
 function streakEndingAt(bars: EvaluatedBar[], index: number, up: boolean): number { let length = 0; for (let cursor = index; cursor >= 0 && (up ? bars[cursor]!.bar.close >= bars[cursor]!.bar.open : bars[cursor]!.bar.close < bars[cursor]!.bar.open); cursor -= 1) length += 1; return length; }
 function streakStartingAt(bars: EvaluatedBar[], index: number, up: boolean): number { let length = 0; for (let cursor = index; cursor < bars.length && (up ? bars[cursor]!.bar.close >= bars[cursor]!.bar.open : bars[cursor]!.bar.close < bars[cursor]!.bar.open); cursor += 1) length += 1; return length; }
 function validateQuery(spec: QuerySpec): string[] { const errors: string[] = []; if (spec.kind === "filter" && spec.conditions.length === 0) errors.push("filter requires at least one condition"); if (spec.kind === "extreme" && (!Number.isInteger(spec.limit) || spec.limit < 1 || spec.limit > 20)) errors.push("extreme limit must be an integer from 1 to 20"); if (spec.kind === "sequence" && (!Number.isInteger(spec.limit) || spec.limit < 1)) errors.push("sequence limit must be a positive integer"); if (spec.kind === "sequence" && (spec.first.min < 1 || spec.then.min < 1)) errors.push("streak minimums must be positive"); if (spec.kind === "latest" && spec.field !== "close") errors.push("latest supports close only"); return errors; }
+
+function addZeroMatchHint(result: QueryResult, bars: EvaluatedBar[], spec: QuerySpec): QueryResult {
+  if (result.counts.matched !== 0 || spec.kind !== "filter" || !spec.conditions.some((condition) => condition.field === "change_pct")) return result;
+  const drops = bars.map((item) => ({ value: item.values.change_pct, time: item.bar.time })).filter((item): item is { value: number; time: number } => item.value !== undefined && item.value < 0);
+  const largest = drops.sort((left, right) => left.value - right.value)[0];
+  if (!largest) return result;
+  const threshold = spec.conditions.find((condition) => condition.field === "change_pct" && typeof condition.ref === "number")?.ref;
+  const suggestion = typeof threshold === "number" && threshold < 0 ? "drops > " + Math.max(0.1, Math.abs(threshold) * 0.3).toFixed(1) + "%" : undefined;
+  return { ...result, hint: { label: "Largest drop in view", value: largest.value.toFixed(2) + "% at " + formatLocalTime(largest.time), time: largest.time, ...(suggestion ? { suggestion } : {}) } };
+}
+
+function formatLocalTime(time: number): string { const date = new Date(time); return String(date.getHours()).padStart(2, "0") + ":" + String(date.getMinutes()).padStart(2, "0"); }

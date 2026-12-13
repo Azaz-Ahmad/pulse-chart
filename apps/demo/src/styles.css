@@ -40,6 +40,16 @@ details summary { cursor: pointer; color: #f0c674; font-size: 14px; }
 .ask-results ul { margin: 6px 0; padding-left: 18px; }
 .ask-results details pre { max-height: 120px; overflow: auto; margin: 6px 0; font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; }
 .ask-results button { font-size: 11px; padding: 4px 6px; }
+.ask-origin-badge { display: inline-block; margin-bottom: 6px; padding: 2px 6px; border: 1px solid #526174; border-radius: 10px; color: #aebbd0; font-size: 11px; }
+.spec-box { position: relative; }
+.spec-box pre { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; overflow-x: hidden; overflow-y: auto; scrollbar-color: #526174 #18212d; }
+.spec-box pre::-webkit-scrollbar { width: 7px; }
+.spec-box pre::-webkit-scrollbar-track { background: #18212d; }
+.spec-box pre::-webkit-scrollbar-thumb { background: #526174; border-radius: 4px; }
+.copy-spec { position: absolute; top: 4px; right: 4px; z-index: 1; }
+[data-theme="light"] .spec-box pre { scrollbar-color: #9aa8b8 #eef2f6; }
+[data-theme="light"] .spec-box pre::-webkit-scrollbar-track { background: #eef2f6; }
+[data-theme="light"] .spec-box pre::-webkit-scrollbar-thumb { background: #9aa8b8; }
 @media (max-width: 700px) { main { padding: 14px; } .workspace { grid-template-columns: 1fr; } .side-panel { order: 2; } .chart-host { min-height: 380px; } }
 [data-theme="light"] { color: #243140; background: #f5f7fa; }
 [data-theme="light"] button, [data-theme="light"] input { color: #243140; background: #ffffff; border-color: #c7d0dc; }

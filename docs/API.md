@@ -29,10 +29,12 @@ chart.pushUpdate({ time: Date.now(), price: 48000 });
 
 ```ts
 type AskResult =
-  | { kind: "answer"; text: string; spec: QuerySpec; facts: { label: string; value: string | number }[]; evidence: number[] }
+  | { kind: "answer"; text: string; spec: QuerySpec; facts: { label: string; value: string | number }[]; evidence: number[]; suggestions?: string[] }
   | { kind: "clarify"; question: string; options: { label: string; spec: QuerySpec }[] }
   | { kind: "unsupported"; text: string; suggestions: string[] };
 ```
+
+Zero-match change filters may include a deterministic largest-drop fact, one evidence marker, and a looser-threshold suggestion.
 
 `subscribe(event, callback)` supports `update`, `viewport`, `crosshair`, `stats`, `gap`, `needHistory`, and `rangeInsight`; it returns an unsubscribe function.
 
