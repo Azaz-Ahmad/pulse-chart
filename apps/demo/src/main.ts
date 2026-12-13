@@ -19,28 +19,63 @@ let lastUpdateAt = 0;
 let currentStatus: FeedStatus = { state: "disconnected", source: "sim" };
 
 function startChart(): void {
-  chart = createChart(chartHost, { symbol, baseInterval: "1m", precision: 2, theme: "dark" });
-  generation = chart.setSeries({ symbol, baseInterval: "1m", precision: 2 });
+  chart = createChart(chartHost, { theme: "dark" });
+  generation = -1;
   chart.subscribe("stats", (value) => updateStats(value));
   chart.subscribe("update", (value) => { const result = value as UpdateResult; if (!isRejected(result)) lastUpdateAt = Date.now(); updateStats(); });
   chart.subscribe("gap", () => chart.markDataHealth({ time: Date.now(), kind: "gap", detail: "missing interval" }));
-  if (offline) { chart.setHistory(simulator.history(2_000)); currentStatus = { state: "live", source: "sim", reason: "offline mode", lastEventTime: Date.now() }; chart.setFeedStatus(currentStatus); }
+  if (offline) { const bars = simulator.history(2_000); generation = chart.setSeries({ symbol, baseInterval: "1m", precision: precisionForBars(bars) }); chart.setHistory(bars); currentStatus = { state: "live", source: "sim", reason: "offline mode", lastEventTime: Date.now() }; chart.setFeedStatus(currentStatus); }
   else connectFeed();
 }
 
 function connectFeed(): void {
   feed?.dispose();
   let fallbackGeneration = -1;
-  feed = createFeed({ url: feedUrl, symbol, onTick: (event) => { const { symbol: _eventSymbol, ...tick } = event; chart.pushUpdate(tick); }, onStatus: (status) => { currentStatus = status; chart.setFeedStatus(status); if (status.message?.startsWith("history unavailable") && development && fallbackGeneration !== generation) { fallbackGeneration = generation; const fallbackBars = simulator.history(2_000); chart.applyOptions({ precision: precisionForBars(fallbackBars) }); chart.setHistory(fallbackBars); const fallbackStatus = { ...status, source: "sim" as const, reason: status.reason ?? status.message }; currentStatus = fallbackStatus; chart.setFeedStatus(fallbackStatus); log(`history unavailable: ${status.message.replace("history unavailable: ", "")}; simulator fallback ${fallbackBars.length} bars`); } updateStats(); }, onBackfill: (bars) => { if (bars.length) { chart.applyOptions({ precision: precisionForBars(bars) }); const added = chart.fillGap(bars); chart.markDataHealth({ time: Date.now(), kind: "backfill", detail: `${added} bars` }); log(`backfilled ${added} bars`); } } });
+  let historyLoaded = false;
+  feed = createFeed({
+    url: feedUrl,
+    symbol,
+    onTick: (event) => { const { symbol: _eventSymbol, ...tick } = event; chart.pushUpdate(tick); },
+    onStatus: (status) => {
+      currentStatus = status;
+      chart.setFeedStatus(status);
+      if (status.message?.startsWith("history unavailable") && development && fallbackGeneration !== generation) {
+        fallbackGeneration = generation;
+        const fallbackBars = simulator.history(2_000);
+        generation = chart.setSeries({ symbol, baseInterval: "1m", precision: precisionForBars(fallbackBars) });
+        chart.setHistory(fallbackBars);
+        historyLoaded = true;
+        const fallbackStatus = { ...status, source: "sim" as const, reason: status.reason ?? status.message };
+        currentStatus = fallbackStatus;
+        chart.setFeedStatus(fallbackStatus);
+        log(`history unavailable: ${status.message.replace("history unavailable: ", "")}; simulator fallback ${fallbackBars.length} bars`);
+      }
+      updateStats();
+    },
+    onBackfill: (bars) => {
+      if (!bars.length) return;
+      if (!historyLoaded) {
+        generation = chart.setSeries({ symbol, baseInterval: "1m", precision: precisionForBars(bars) });
+        chart.setHistory(bars);
+        historyLoaded = true;
+        log(`backfilled ${bars.length} bars`);
+      } else {
+        chart.applyOptions({ precision: precisionForBars(bars) });
+        const added = chart.fillGap(bars);
+        log(`backfilled ${added} bars`);
+      }
+      chart.markDataHealth({ time: Date.now(), kind: "backfill", detail: `${bars.length} bars` });
+    },
+  });
 }
 
 function precisionForBars(bars: readonly { open: number; high: number; low: number; close: number }[]): number { let precision = 0; for (const bar of bars) for (const value of [bar.open, bar.high, bar.low, bar.close]) { const text = String(value); const decimal = text.indexOf("."); if (decimal >= 0) precision = Math.max(precision, text.length - decimal - 1); } return Math.min(5, precision); }
 
 function updateStats(value?: unknown): void {
-  const stats = value as { bars?: number; duplicatesDropped?: number; lateFixes?: number; staleRejected?: number; obsoleteRejected?: number; gaps?: unknown[] } | undefined;
+  const stats = value as { bars?: number; duplicatesDropped?: number; lateFixes?: number; staleRejected?: number; obsoleteRejected?: number; invalidDropped?: number; gaps?: unknown[] } | undefined;
   const snapshot = chart.getSnapshot(); const range = chart.getVisibleRange();
   const source = currentStatus.source === "twelvedata" ? "Twelve Data" : `Simulated${currentStatus.reason ? ` (${currentStatus.reason})` : ""}`;
-  const rows: Array<[string, string]> = [["Source", source], ["Bars", String(stats?.bars ?? snapshot.bars.length)], ["Duplicates dropped", String(stats?.duplicatesDropped ?? 0)], ["Late fixes", String(stats?.lateFixes ?? 0)], ["Stale rejected", String(stats?.staleRejected ?? 0)], ["Obsolete rejected", String(stats?.obsoleteRejected ?? 0)], ["Gaps", String(stats?.gaps?.length ?? 0)], ["Last update", lastUpdateAt ? `${Math.floor((Date.now() - lastUpdateAt) / 1000)}s ago` : "—"], ["Status", currentStatus.message ?? currentStatus.state], ["Resource count", String(chart.resourceCount())], ["Visible range", snapshot.bars.length ? `${formatLocalTime(range.from)}–${formatLocalTime(range.to)}` : "—"]];
+  const rows: Array<[string, string]> = [["Source", source], ["Bars", String(stats?.bars ?? snapshot.bars.length)], ["Duplicates dropped", String(stats?.duplicatesDropped ?? 0)], ["Late fixes", String(stats?.lateFixes ?? 0)], ["Stale rejected", String(stats?.staleRejected ?? 0)], ["Invalid dropped", String(stats?.invalidDropped ?? 0)], ["Obsolete rejected", String(stats?.obsoleteRejected ?? 0)], ["Gaps", String(stats?.gaps?.length ?? 0)], ["Last update", lastUpdateAt ? `${Math.floor((Date.now() - lastUpdateAt) / 1000)}s ago` : "—"], ["Status", currentStatus.message ?? currentStatus.state], ["Resource count", String(chart.resourceCount())], ["Visible range", snapshot.bars.length ? `${formatLocalTime(range.from)}–${formatLocalTime(range.to)}` : "—"]];
   statsTable.replaceChildren(...rows.map(([label, result]) => { const row = document.createElement("tr"); const name = document.createElement("td"); const valueCell = document.createElement("td"); name.textContent = label; valueCell.textContent = result; row.append(name, valueCell); return row; }));
 }
 

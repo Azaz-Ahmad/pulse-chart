@@ -9,7 +9,7 @@ export interface ChartOptions { symbol: string; baseInterval: Interval; interval
 export interface IndicatorConfig { type: "sma" | "ema"; period: number; color?: string; }
 export interface Annotation { t: number; kind: "marker" | "band"; label?: string; color?: string; }
 export interface CrosshairState { x: number; y: number; time?: number; bar?: Bar; indicators?: Record<string, number | null>; }
-export interface FeedStatus { state: "live" | "reconnecting" | "disconnected" | "stale"; source: "twelvedata" | "sim"; reason?: string | undefined; lastEventTime?: number | undefined; stats?: Record<string, number>; message?: string; }
+export interface FeedStatus { state: "live" | "reconnecting" | "disconnected" | "stale"; source: "twelvedata" | "sim"; reason?: string | undefined; lastEventTime?: number | undefined; stats?: Record<string, number>; message?: string | undefined; }
 export interface DataHealthMarker { time: number; kind: "reconnect" | "backfill" | "gap"; detail?: string; }
 export type DirtyFlags = Set<"data" | "viewport" | "overlay">;
 
@@ -30,12 +30,15 @@ export class ChartState {
   public readonly dirty: DirtyFlags = new Set(["data", "viewport", "overlay"]);
   private cache = new Map<Interval, Bar[]>();
 
+  /** Changes the data identity only when symbol or base interval changes, preserving loaded bars during option updates. */
   public setSeries(options: { symbol: string; baseInterval: Interval; precision: number }): number {
+    const sameSeries = this.options.symbol === options.symbol && this.options.baseInterval === options.baseInterval;
+    if (sameSeries) { this.options.precision = options.precision; this.mark("overlay"); return this.store.generation; }
     this.options = { ...this.options, ...options, interval: options.baseInterval };
     this.cache.clear(); this.historyPending = false; this.detachedAppended = 0; this.viewport.setInterval(options.baseInterval); this.store.setSeries([]); this.mark("data", "viewport"); return this.store.generation;
   }
   public applyOptions(options: Partial<Pick<ChartOptions, "theme" | "precision" | "interval">>): void { if (options.theme) this.options.theme = options.theme; if (options.precision !== undefined) this.options.precision = options.precision; if (options.interval && options.interval !== this.options.interval) this.setTimeframe(options.interval); this.mark("data", "overlay"); }
-  public setHistory(bars: readonly Bar[]): void { this.store.setHistory(bars); this.cache.clear(); this.historyPending = false; this.refreshRightEdge(); this.mark("data", "viewport"); }
+  public setHistory(bars: readonly Bar[]): void { const before = this.store.stats(); this.store.setHistory(bars); const after = this.store.stats(); if (bars.length > 0 && after.bars < bars.length / 2) { const reason = after.invalidDropped > before.invalidDropped ? "invalid bar" : after.duplicatesDropped > before.duplicatesDropped ? "duplicate bars" : "bar limit"; this.setFeedStatus({ ...this.feedStatus, state: "stale", message: `history rejected: ${reason}` }); } this.cache.clear(); this.historyPending = false; this.refreshRightEdge(); this.mark("data", "viewport"); }
   public prependHistory(bars: readonly Bar[]): { added: number; oldestTime?: number } { const result = this.store.prependHistory(bars); this.viewport.shiftForPrepend(result.added); this.cache.clear(); this.historyPending = false; this.mark("data", "viewport"); return result; }
   public fillGap(bars: readonly Bar[]): number { const added = fillGapBars(this.store, bars, this.options.baseInterval); this.cache.clear(); this.mark("data", "viewport"); return added; }
   public applyUpdate(update: Bar | Tick, generation = this.store.generation): UpdateResult {

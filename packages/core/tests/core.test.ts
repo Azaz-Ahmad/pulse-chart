@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BarStore, Viewport, TimeScale, applyTick, fillGap, gaps, niceTicks, resample, upsertBar } from "../src/index.js";
+import { BarStore, ChartState, Viewport, TimeScale, applyTick, fillGap, gaps, niceTicks, resample, upsertBar } from "../src/index.js";
 import type { Bar } from "../src/index.js";
 
 const bar = (time: number, close = 10): Bar => ({ time, open: 10, high: Math.max(10, close), low: Math.min(10, close), close });
@@ -66,5 +66,42 @@ describe("scales", () => {
     expect(viewport.followLive).toBe(false);
     viewport.goLive();
     expect(viewport.followLive).toBe(true);
+  });
+});
+
+describe("chart state series ownership", () => {
+  it("keeps bars when setting the same symbol and base interval", () => {
+    const state = new ChartState();
+    const generation = state.setSeries({ symbol: "BTC/USD", baseInterval: "1m", precision: 2 });
+    state.setHistory([bar(0), bar(60_000)]);
+    expect(state.setSeries({ symbol: "BTC/USD", baseInterval: "1m", precision: 5 })).toBe(generation);
+    expect(state.store.read()).toHaveLength(2);
+    expect(state.options.precision).toBe(5);
+  });
+
+  it("keeps bars when applying precision options", () => {
+    const state = new ChartState();
+    state.setSeries({ symbol: "BTC/USD", baseInterval: "1m", precision: 2 });
+    state.setHistory([bar(0)]);
+    state.applyOptions({ precision: 5 });
+    expect(state.store.read()).toHaveLength(1);
+    expect(state.options.precision).toBe(5);
+  });
+
+  it("clears bars and bumps generation for a new symbol", () => {
+    const state = new ChartState();
+    const generation = state.setSeries({ symbol: "BTC/USD", baseInterval: "1m", precision: 2 });
+    state.setHistory([bar(0)]);
+    const nextGeneration = state.setSeries({ symbol: "ETH/USD", baseInterval: "1m", precision: 2 });
+    expect(nextGeneration).toBeGreaterThan(generation);
+    expect(state.store.read()).toHaveLength(0);
+  });
+
+  it("reports a history rejection when most bars are invalid", () => {
+    const state = new ChartState();
+    state.setSeries({ symbol: "BTC/USD", baseInterval: "1m", precision: 2 });
+    state.setHistory([bar(0), { ...bar(60_000), high: 1 }, { ...bar(120_000), low: 20 }]);
+    expect(state.store.stats().invalidDropped).toBe(2);
+    expect(state.feedStatus.message).toBe("history rejected: invalid bar");
   });
 });
