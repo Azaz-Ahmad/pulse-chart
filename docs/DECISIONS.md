@@ -33,6 +33,7 @@ Chose 24/7 crypto symbols so the live feed is testable any day; forex works via 
 | Deployment must protect credentials. | Separate static/API services or one public service | Single-origin Render deployment with the Twelve Data key server-side only. | The service is simpler to embed and configure, while one service owns static files, history, and WebSocket traffic. |
 | Fallback data must not contaminate real series. | Merge whichever source responds first or isolate sources | A series never mixes simulated and real data; source changes replace the series or drop mismatched events. | A failed live source can show less data, but prices and labels remain honest. |
 | Analytics must not change while a candle is forming. | Include the latest candle or disclose and exclude it | Closed candles only; the forming candle is excluded and disclosed in answers and the UI. | The newest partial move is not queryable until it closes, preserving deterministic results. |
+| Users distinguish candle body from full high–low range. | Treat every “candle” request as the same range metric or use separate metrics | “Biggest candle” means body percentage; “range” means high–low percentage. Plural queries default to the top five and disclose the limit. | The wording is clearer and comparable across symbols, while old explicit metrics remain supported. |
 
 ## What went wrong and how I fixed it
 
@@ -44,6 +45,7 @@ Chose 24/7 crypto symbols so the live feed is testable any day; forex works via 
 - The Vite proxy was missing `/ask`; the planner route is proxied in development.
 - LLM specs failed validation; a flat schema, worked examples, and verbatim validator feedback make retries correctable.
 - The LLM over-clarified range questions; range wording is routed to deterministic range stats.
+- The Windows dev launcher hit `spawn EINVAL`; Windows now spawns the platform command through the shell without the old argument mismatch.
 
 ## Rejected / left out
 

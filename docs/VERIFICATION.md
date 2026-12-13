@@ -8,8 +8,8 @@ Each check has a numbered screenshot placeholder in [docs/evidence/](evidence/RE
 
 | # | Criterion and check | How to verify | Evidence and tests |
 | ---: | --- | --- | --- |
-| 01 | **1. Live feed, scales, edge cases:** history followed by live ticks and honest gaps | Open the [live demo](https://pulse-chart.onrender.com), watch Feed Health, then use Reliability Lab → Duplicate / Out-of-order | [01-live-feed.png](evidence/01-live-feed.png); `core.test.ts`, `feed.test.ts` |
-| 02 | **1. Live feed:** reconnect and gap backfill | Reliability Lab → Disconnect, then reconnect; use Skip N intervals and observe the gap band disappear after backfill | [02-reconnect-gap.png](evidence/02-reconnect-gap.png); `feed.test.ts`, `core.test.ts` |
+| 01 | **1. Live feed, scales, edge cases:** history followed by live ticks and honest gaps | Open the [live demo](https://pulse-chart.onrender.com), watch Feed Health, then use Reliability Lab → Duplicate / Out-of-order burst | [01-live-feed.png](evidence/01-live-feed.png); `core.test.ts`, `feed.test.ts` |
+| 02 | **1. Live feed:** reconnect and gap backfill | Reliability Lab → Disconnect → reconnect; use Skip N intervals and observe the gap band disappear after backfill | [02-reconnect-gap.png](evidence/02-reconnect-gap.png); `feed.test.ts`, `core.test.ts` |
 | 03 | **1. Live feed:** timeframe, zoom, pan, and resize | Switch 1m/5m/15m/1h, zoom at the cursor, pan, and resize the chart | [03-scales-timeframe.png](evidence/03-scales-timeframe.png); `interaction.test.ts` |
 | 04 | **2. Public API/integration:** Ask the Chart and Range Insight | Use Ask the Chart and Range Insight → Inspect visible range | [04-ask-range.png](evidence/04-ask-range.png); `ask.test.ts`, `analytics.test.ts` |
 | 05 | **2. Public API:** TypeScript, vanilla, iframe, and multiple instances | Open the examples after `pnpm build:lib` | [05-public-api.png](evidence/05-public-api.png); `examples/typescript.ts`, `examples/vanilla-js.html`, `examples/iframe-embed.html` |

@@ -19,7 +19,7 @@ The free Render instance sleeps after 15 minutes of inactivity; the first load c
 
 | Criterion | Where to look |
 | --- | --- |
-| 1. Live feed, scales, and edge cases | [Live demo](https://pulse-chart.onrender.com); use Ask the Chart, Range Insight, Feed Health, and Reliability Lab → Duplicate, Out-of-order, Disconnect, Destroy ×20. See [core tests](packages/core/tests/core.test.ts) and [feed tests](packages/feed/tests/feed.test.ts). |
+| 1. Live feed, scales, and edge cases | [Live demo](https://pulse-chart.onrender.com); use Ask the Chart, Range Insight, Feed Health, and Reliability Lab → Duplicate / Out-of-order burst / Disconnect → reconnect / Destroy ×20. See [core tests](packages/core/tests/core.test.ts) and [feed tests](packages/feed/tests/feed.test.ts). |
 | 2. Public API, integration, and resource cleanup | [TypeScript example](examples/typescript.ts), [vanilla example](examples/vanilla-js.html), [iframe example](examples/iframe-embed.html), [API docs](docs/API.md), and [lifecycle tests](packages/chart/tests/lifecycle.test.ts). |
 | 3. Architecture and portability | [Architecture](docs/ARCHITECTURE.md), [core package](packages/core/), [RenderModel](packages/core/src/render/), [canvas renderer](packages/renderer-canvas/), and [multiple-instance example](examples/multiple-instances.html). |
 | 4. Product judgment, UX, and innovation | Live demo controls Ask the Chart, Range Insight, Feed Health, and Reliability Lab; see [research](docs/RESEARCH.md) and [evidence screenshots](docs/evidence/). |
