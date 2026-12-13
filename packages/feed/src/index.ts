@@ -32,21 +32,25 @@ export function createFeed(options: FeedOptions): FeedHandle {
   const requestBackfill = async (requestGeneration: number, retry = 0, before?: number, range?: { start: number; end: number }): Promise<void> => { if (disposed || requestGeneration !== generation) return; if (!fetchImpl) { flushPending(requestGeneration); return; } let retrying = false; try { const response = await fetchHistory(fetchImpl, historyUrl(before, range)); const payload = await response.json() as unknown; if (requestGeneration !== generation || disposed) return; if (!response.ok) throw new Error(historyReason(payload, `HTTP ${response.status}`)); if (!Array.isArray(payload)) throw new Error(historyReason(payload, "history response was not an array")); const bars = payload as Bar[]; const filtered = historyLoaded && lastHistoryTime !== undefined ? bars.filter((bar) => bar.time > lastHistoryTime!) : bars; if (filtered.length === 0 && range) { status({ state: "live", source: activeSource, symbol, lastEventTime: lastBarTime }); return; } if (filtered.length === 0) throw new Error("empty response"); options.onBackfill?.(filtered); lastHistoryTime = filtered.at(-1)?.time ?? lastHistoryTime; historyLoaded = true; status({ state: "live", source: activeSource, symbol, lastEventTime: lastBarTime }); } catch (error) { if (range) { const reason = error instanceof Error ? error.message : "request failed"; status({ state: "live", source: activeSource, symbol, reason: `gap backfill unavailable: ${reason}`, lastEventTime: lastBarTime }); } else if (retry < 1 && !disposed) { retrying = true; historyRetryTimer = setTimeout(() => { historyRetryTimer = null; void requestBackfill(requestGeneration, retry + 1, before, range); }, 2_000); } else { const reason = error instanceof Error ? error.message : "request failed"; const message = reason.startsWith("history unavailable:") ? reason : `history unavailable: ${reason}`; sourceLocked = true; setActiveSource("sim"); pendingTicks = []; status({ state: "stale", source: "sim", symbol, reason: message, lastEventTime: lastBarTime, message }); options.onBackfill?.([]); } } finally { if (!retrying) flushPending(requestGeneration); } };
   const connect = (): void => {
     if (disposed) return;
+    if (socket && (socket.readyState === OPEN || socket.readyState === 0)) return;
     status({ state: attempts ? "reconnecting" : "live", source: "sim", lastEventTime: lastBarTime });
-    socket = new WebSocketImpl(options.url);
+    const connection = new WebSocketImpl(options.url);
+    socket = connection;
     resourceCount += 1;
     const currentGeneration = generation;
-    socket.onopen = () => {
+    connection.onopen = () => {
+      if (socket !== connection || currentGeneration !== generation) return;
       attempts = 0;
       loadingHistory = true;
       pendingTicks = [];
-      socket?.send(JSON.stringify({ type: "subscribe", symbol, clientId }));
+      connection.send(JSON.stringify({ type: "subscribe", symbol, clientId }));
       status({ state: "live", source: "sim", lastEventTime: lastBarTime });
       status({ state: "live", source: activeSource, symbol, message: "loading history…", lastEventTime: lastBarTime });
       void requestBackfill(currentGeneration, 0, historyLoaded ? now() : undefined);
       armWatchdog();
     };
-    socket.onmessage = (event) => {
+    connection.onmessage = (event) => {
+      if (socket !== connection || currentGeneration !== generation) return;
       armWatchdog();
       try {
         const message = JSON.parse(event.data) as { type: string; symbol?: string; time?: number; price?: number; volume?: number; seq?: number; state?: FeedStatus["state"]; source?: FeedStatus["source"]; live?: boolean; reason?: string; t?: number };
@@ -66,10 +70,23 @@ export function createFeed(options: FeedOptions): FeedHandle {
         else options.onTick(tick);
       } catch { status({ state: "reconnecting", source: "sim", lastEventTime: lastBarTime }); }
     };
-    socket.onclose = () => { clearWatchdog(); resourceCount = Math.max(0, resourceCount - 1); socket = null; if (disposed) return; loadingHistory = false; pendingTicks = []; status({ state: "reconnecting", source: "sim", lastEventTime: lastBarTime }); const delay = Math.min(30_000, 1_000 * 2 ** attempts) * (0.8 + Math.random() * 0.4); attempts += 1; reconnectTimer = setTimeout(connect, delay); resourceCount += 1; };
-    socket.onerror = () => socket?.close();
+    connection.onclose = () => {
+      resourceCount = Math.max(0, resourceCount - 1);
+      if (socket !== connection) return;
+      clearWatchdog();
+      socket = null;
+      if (disposed) return;
+      loadingHistory = false;
+      pendingTicks = [];
+      status({ state: "reconnecting", source: "sim", lastEventTime: lastBarTime });
+      const delay = Math.min(30_000, 1_000 * 2 ** attempts) * (0.8 + Math.random() * 0.4);
+      attempts += 1;
+      reconnectTimer = setTimeout(connect, delay);
+      resourceCount += 1;
+    };
+    connection.onerror = () => { if (socket === connection) connection.close(); };
   };
-  const setSymbol = (nextSymbol: string): void => { if (nextSymbol === symbol) return; generation += 1; symbol = nextSymbol; lastSeq = undefined; lastHistoryTime = undefined; sourceLocked = false; activeSource = "sim"; historyLoaded = false; if (historyRetryTimer) clearTimeout(historyRetryTimer); historyRetryTimer = null; socket?.close(); connect(); };
+  const setSymbol = (nextSymbol: string): void => { if (nextSymbol === symbol) return; generation += 1; symbol = nextSymbol; lastSeq = undefined; lastHistoryTime = undefined; sourceLocked = false; activeSource = "sim"; historyLoaded = false; clearWatchdog(); if (historyRetryTimer) clearTimeout(historyRetryTimer); historyRetryTimer = null; const previous = socket; socket = null; previous?.close(); connect(); };
   const dispose = (): void => { if (disposed) return; disposed = true; if (reconnectTimer) clearTimeout(reconnectTimer); if (historyRetryTimer) clearTimeout(historyRetryTimer); clearWatchdog(); socket?.close(); socket = null; resourceCount = 0; };
   connect(); return { setSymbol, dispose, resourceCount: () => resourceCount, clientId: () => clientId };
 }

@@ -77,11 +77,11 @@ sockets.on("connection", (client) => {
       const message = JSON.parse(raw.toString()) as { type: string; symbol: string; clientId?: string };
       if (message.type !== "subscribe") return;
       const previous = clients.get(client)?.symbol;
-      if (previous && previous !== message.symbol && removeWatcher(previous) && relay) relay.unsubscribe(previous);
+      if (previous && previous !== message.symbol && removeWatcher(previous) && relay && !config.symbols.includes(previous)) relay.unsubscribe(previous);
       if (!previous || previous !== message.symbol) addWatcher(message.symbol);
       const current = clients.get(client);
       clients.set(client, { symbol: message.symbol, clientId: message.clientId ?? current?.clientId ?? `server-${Date.now()}` });
-      if (relay && sourceFor(message.symbol) === "twelvedata" && (symbolWatchers.get(message.symbol) ?? 0) === 1) relay.subscribe(message.symbol);
+      if (relay && sourceFor(message.symbol) === "twelvedata" && !config.symbols.includes(message.symbol) && (symbolWatchers.get(message.symbol) ?? 0) === 1) relay.subscribe(message.symbol);
       const marketClosed = isForexMarketClosed(message.symbol);
       client.send(JSON.stringify({ type: "status", state: marketClosed ? "stale" : "live", source: sourceFor(message.symbol), ...(marketClosed ? { reason: "market closed" } : sourceReason(message.symbol) ? { reason: sourceReason(message.symbol) } : {}) }));
       const liveStatus = symbolLiveStatus.get(message.symbol);
@@ -89,7 +89,7 @@ sockets.on("connection", (client) => {
       for (const configuredSymbol of config.symbols) { const configuredStatus = symbolLiveStatus.get(configuredSymbol); if (configuredStatus && configuredSymbol !== message.symbol) client.send(JSON.stringify({ type: "symbol-status", ...configuredStatus })); }
     } catch { /* Ignore malformed client messages. */ }
   });
-  client.on("close", () => { const subscription = clients.get(client); if (subscription?.symbol && removeWatcher(subscription.symbol) && relay) relay.unsubscribe(subscription.symbol); clients.delete(client); });
+  client.on("close", () => { const subscription = clients.get(client); if (subscription?.symbol && removeWatcher(subscription.symbol) && relay && !config.symbols.includes(subscription.symbol)) relay.unsubscribe(subscription.symbol); clients.delete(client); });
 });
 if (relay) for (const symbol of config.symbols) relay.subscribe(symbol);
 setInterval(() => { for (const symbol of config.symbols) if (sourceFor(symbol) === "sim") broadcastTick(symbol, simulator.tick(symbol)); }, 1_000);
