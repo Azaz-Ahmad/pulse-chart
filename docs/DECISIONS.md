@@ -11,6 +11,7 @@
 - **Same-symbol setSeries:** resetting same-symbol data caused loaded history to disappear; precision and theme changes use options instead.
 - **Minute-granular timestamps:** Twelve Data timestamps are seconds and can repeat; the server buckets with normalized milliseconds and deduplicates identical events.
 - **Deterministic analytics:** query and insight rules run in core without keys or an LLM, so harnesses can reproduce results.
+- **Ask the Chart:** deterministic by design: same question → same answer, testable, portable. Clarification-only-when-no-default and closed-candles-only were adapted from my pre-event prototype (Dec 11–12); the code is new.
 
 ## Left out
 

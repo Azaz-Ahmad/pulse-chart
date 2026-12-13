@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pulse-chart.dev/query-spec.schema.json",
+  "title": "Pulse Chart QuerySpec",
+  "oneOf": [
+    { "type": "object", "required": ["kind", "conditions"], "properties": { "kind": { "const": "filter" }, "candle": { "enum": ["up", "down", "any"] }, "conditions": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/condition" } } }, "additionalProperties": false },
+    { "type": "object", "required": ["kind", "metric", "order", "limit"], "properties": { "kind": { "const": "extreme" }, "metric": { "enum": ["range", "body", "up_move", "down_move", "close", "high", "low"] }, "order": { "enum": ["max", "min"] }, "limit": { "type": "integer", "minimum": 1, "maximum": 20 } }, "additionalProperties": false },
+    { "type": "object", "required": ["kind", "field"], "properties": { "kind": { "const": "latest" }, "field": { "const": "close" } }, "additionalProperties": false },
+    { "type": "object", "required": ["kind", "first", "then", "rankBy", "limit"], "properties": { "kind": { "const": "sequence" }, "first": { "$ref": "#/$defs/streak" }, "then": { "$ref": "#/$defs/streak" }, "rankBy": { "enum": ["then_length", "recovery_pct"] }, "limit": { "type": "integer", "minimum": 1 } }, "additionalProperties": false }
+  ],
+  "$defs": {
+    "streak": { "type": "object", "required": ["type", "min"], "properties": { "type": { "enum": ["down_streak", "up_streak"] }, "min": { "type": "integer", "minimum": 1 } }, "additionalProperties": false },
+    "condition": { "type": "object", "required": ["field", "op", "ref"], "properties": { "field": { "enum": ["close", "open", "high", "low", "body_pct", "range", "change_pct"] }, "op": { "enum": [">", "<", ">=", "<=", "crosses_above", "crosses_below"] }, "ref": { "oneOf": [{ "type": "number" }, { "enum": ["open", "close"] }, { "type": "object", "required": ["indicator", "period"], "properties": { "indicator": { "enum": ["sma", "ema"] }, "period": { "type": "integer", "minimum": 1 } }, "additionalProperties": false }] } }, "additionalProperties": false }
+  }
+}

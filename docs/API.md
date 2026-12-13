@@ -25,6 +25,15 @@ chart.pushUpdate({ time: Date.now(), price: 48000 });
 
 `query(spec, { range, highlight?, label? })` runs a deterministic query. `clearQuery()` removes its evidence markers. `inspectRange({ from, to })` returns a range insight and emits it; `clearRange()` removes the range card. `focusTime(time)` moves the view to a matching result.
 
+`ask(text)` parses a deterministic question, runs it over the visible range by default, and returns an `AskResult`. Answers include a validated `QuerySpec`, facts, and evidence timestamps; clarification options each carry a ready spec for `query(option.spec)`; unsupported questions include three suggestions. The forming candle is excluded.
+
+```ts
+type AskResult =
+  | { kind: "answer"; text: string; spec: QuerySpec; facts: { label: string; value: string | number }[]; evidence: number[] }
+  | { kind: "clarify"; question: string; options: { label: string; spec: QuerySpec }[] }
+  | { kind: "unsupported"; text: string; suggestions: string[] };
+```
+
 `subscribe(event, callback)` supports `update`, `viewport`, `crosshair`, `stats`, `gap`, `needHistory`, and `rangeInsight`; it returns an unsubscribe function.
 
 `resourceCount()` reports registered DOM resources. `destroy()` is idempotent, removes canvases and resources, and makes later API calls throw `chart destroyed`.

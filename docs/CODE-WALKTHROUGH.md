@@ -7,3 +7,7 @@
 5. Read [packages/chart/src/api/create-chart.ts](../packages/chart/src/api/create-chart.ts) and the DOM modules for lifecycle and scheduling.
 6. Read [packages/core/src/analytics/query.ts](../packages/core/src/analytics/query.ts) and [packages/core/src/analytics/range-stats.ts](../packages/core/src/analytics/range-stats.ts) for the two evidence features.
 7. Run `pnpm dev`, load history, try the Ask box, select a range, and destroy/recreate a chart.
+
+## Ask pipeline
+
+`chart.ask(text)` passes text to the pure core parser, which returns a validated `QuerySpec`, clarification options, or suggestions. An answer runs the spec through `query`, excludes the forming candle, and returns facts plus time evidence for the existing marker renderer.

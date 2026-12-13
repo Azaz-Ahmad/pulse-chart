@@ -1,7 +1,6 @@
-import { createChart, type Bar, type ChartApi, type FeedStatus, type Tick, type UpdateResult } from "@pulse/chart";
+import { createChart, type AskResult, type Bar, type ChartApi, type FeedStatus, type Tick, type UpdateResult } from "@pulse/chart";
 import { createFeed, type FeedHandle } from "@pulse/feed";
 import { FeedSimulator } from "./feed/simulator.js";
-import { parseAsk } from "./ask/parse.js";
 import "./styles.css";
 
 const toolbar = document.querySelector<HTMLElement>("#toolbar")!;
@@ -109,7 +108,28 @@ function updateStats(value?: unknown): void {
   checkLabAction();
 }
 
-function runAsk(): void { const parsed = parseAsk(askInput.value); askHelp.textContent = parsed.spec ? parsed.explanation : `${parsed.explanation} Supported: ${parsed.supported.join("; ")}`; askSpec.textContent = parsed.spec ? JSON.stringify(parsed.spec, null, 2) : ""; askResults.replaceChildren(); if (!parsed.spec) return; const result = chart.query(parsed.spec, { range: "visible", highlight: true, label: "Q" }); const count = document.createElement("span"); count.textContent = `${result.counts.matched}/${result.counts.closed} matches`; askResults.append(count); for (const match of result.matches) { const chip = document.createElement("button"); chip.textContent = formatLocalTime(match.t); chip.title = JSON.stringify(match.values); chip.onclick = () => chart.focusTime(match.t); askResults.append(chip); } }
+function runAsk(): void {
+  const result = chart.ask(askInput.value);
+  askResults.replaceChildren();
+  if (result.kind === "answer") {
+    askHelp.textContent = result.text;
+    const facts = document.createElement("ul");
+    for (const fact of result.facts) { const item = document.createElement("li"); item.textContent = `${fact.label}: ${fact.value}`; facts.append(item); }
+    const details = document.createElement("details"); const summary = document.createElement("summary"); summary.textContent = "How I answered"; const spec = document.createElement("pre"); spec.textContent = JSON.stringify(result.spec, null, 2); details.append(summary, spec);
+    const evidence = document.createElement("div"); evidence.textContent = `${result.evidence.length} evidence marker${result.evidence.length === 1 ? "" : "s"}`;
+    askResults.append(facts, details, evidence);
+    askSpec.textContent = "";
+    return;
+  }
+  askSpec.textContent = "";
+  if (result.kind === "clarify") {
+    askHelp.textContent = result.question;
+    for (const option of result.options) { const chip = document.createElement("button"); chip.textContent = option.label; chip.onclick = () => { const query = chart.query(option.spec, { range: "visible", highlight: true, label: option.label }); askHelp.textContent = `${option.label}: ${query.counts.matched} matches`; }; askResults.append(chip); }
+    return;
+  }
+  askHelp.textContent = result.text;
+  for (const suggestion of result.suggestions) { const chip = document.createElement("button"); chip.textContent = suggestion; chip.onclick = () => { askInput.value = suggestion; runAsk(); }; askResults.append(chip); }
+}
 function showRangeInsight(): void { const insight = chart.inspectRange(chart.getVisibleRange()); const verified = document.createElement("div"); verified.textContent = `Verified: change ${insight.stats.changePct.toFixed(2)}%, high ${insight.stats.high.value.toFixed(2)}, low ${insight.stats.low.value.toFixed(2)}, drawdown ${insight.stats.maxDrawdown.value.toFixed(2)}%, up/down ${insight.stats.up}/${insight.stats.down}`; const structure = document.createElement("div"); structure.textContent = `Structure: ${insight.swings.structure}; ${insight.swings.confirmed.length} confirmed swings`; const conflicts = document.createElement("div"); conflicts.textContent = insight.conflicts.length ? `Conflicts: ${insight.conflicts.map((conflict) => `${conflict.kind} (${conflict.count})`).join(", ")}` : "Conflicts: none detected"; const details = document.createElement("div"); details.textContent = insight.lines.join(" "); const high = document.createElement("button"); high.textContent = "High"; high.onclick = () => chart.focusTime(insight.stats.high.time); const low = document.createElement("button"); low.textContent = "Low"; low.onclick = () => chart.focusTime(insight.stats.low.time); rangeInsight.replaceChildren(Object.assign(document.createElement("strong"), { textContent: insight.headline }), verified, structure, conflicts, details, high, low); }
 
 function log(message: string): void { if (message === "backfilled 0 bars") return; const previous = logEntries[0]; if (previous?.message === message) previous.count += 1; else logEntries.unshift({ time: logTime(), message, count: 1 }); logEntries = logEntries.slice(0, 8); chaosLog.replaceChildren(...logEntries.map((entry) => { const item = document.createElement("li"); item.textContent = `${entry.time} ${entry.message}${entry.count > 1 ? ` ×${entry.count}` : ""}`; return item; })); }

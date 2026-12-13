@@ -1,4 +1,4 @@
-import type { Annotation, Bar, DataHealthMarker, FeedStatus, IndicatorConfig, Interval, QueryResult, QuerySpec, RangeInsight, Tick, UpdateResult } from "@pulse/core";
+import type { Annotation, AskResult, Bar, DataHealthMarker, FeedStatus, IndicatorConfig, Interval, QueryResult, QuerySpec, RangeInsight, Tick, UpdateResult } from "@pulse/core";
 
 export type ChartEvent = "update" | "viewport" | "crosshair" | "stats" | "gap" | "needHistory" | "rangeInsight";
 export interface ChartCreationOptions { symbol?: string; baseInterval?: Interval; interval?: Interval; precision?: number; theme?: "dark" | "light"; }
@@ -24,6 +24,7 @@ export interface ChartApi {
   destroy(): void;
   resourceCount(): number;
   query(spec: QuerySpec, options?: { range?: "visible" | { from: number; to: number }; highlight?: boolean; label?: string }): QueryResult;
+  ask(text: string): AskResult;
   clearQuery(): void;
   inspectRange(range: { from: number; to: number }): RangeInsight;
   clearRange(): void;

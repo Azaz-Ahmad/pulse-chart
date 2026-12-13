@@ -4,7 +4,7 @@ import { resample } from "../aggregate/resample.js";
 import { intervalMs } from "../types.js";
 import type { Bar, Interval, Tick, UpdateResult } from "../types.js";
 import { Viewport } from "../viewport/viewport.js";
-import { interpretRange, rangeStats, findConflicts, analyzeSwings, runQuery, type QueryResult, type QuerySpec, type RangeInsight } from "../analytics/index.js";
+import { interpretRange, rangeStats, findConflicts, analyzeSwings, runQuery, parseAsk, finishAsk, type AskResult, type QueryResult, type QuerySpec, type RangeInsight } from "../analytics/index.js";
 
 export interface ChartOptions { symbol: string; baseInterval: Interval; interval: Interval; precision: number; theme: "dark" | "light"; }
 export interface IndicatorConfig { type: "sma" | "ema"; period: number; color?: string; }
@@ -64,6 +64,7 @@ export class ChartState {
   public setFeedStatus(status: FeedStatus): void { this.feedStatus = { ...status }; this.lastUpdateTime = status.lastEventTime ?? this.lastUpdateTime; this.disconnected = status.state === "disconnected" || status.state === "stale"; this.mark("overlay"); }
   public addDataHealth(marker: DataHealthMarker): void { this.dataHealth.push({ ...marker }); if (this.dataHealth.length > 100) this.dataHealth.shift(); this.mark("overlay"); }
   public query(spec: QuerySpec, range?: { from: number; to: number }): QueryResult { return runQuery(this.currentBars(), this.indicators, spec, range); }
+  public ask(text: string): AskResult { const parsed = parseAsk(text); if (parsed.kind !== "answer") return parsed; const range = parsed.allHistory ? undefined : this.viewport.time.visibleTimeRange(); return finishAsk(parsed, runQuery(this.currentBars(), this.indicators, parsed.spec, range)); }
   public setQueryMarkers(markers: QueryMarker[]): void { this.queryMarkers = markers.map((marker) => ({ ...marker, values: { ...marker.values } })); this.mark("overlay"); }
   public clearQuery(): void { this.queryMarkers = []; this.mark("overlay"); }
   public inspectRange(range: { from: number; to: number }): RangeInsight { const bars = this.store.read(); const stats = rangeStats(bars, range.from, range.to, bars.filter((bar) => bar.time < range.from)); const insight = interpretRange(stats, analyzeSwings(bars.filter((bar) => bar.time >= range.from && bar.time <= range.to)), findConflicts(bars)); this.rangeSelection = { ...range }; this.rangeInsight = insight; this.mark("overlay"); return insight; }
