@@ -25,7 +25,7 @@ function addWatcher(symbol: string): void { symbolWatchers.set(symbol, (symbolWa
 function removeWatcher(symbol: string): boolean { const count = Math.max(0, (symbolWatchers.get(symbol) ?? 1) - 1); if (count === 0) symbolWatchers.delete(symbol); else symbolWatchers.set(symbol, count); return count === 0; }
 function broadcastTick(symbol: string, sourceTick: Tick): void { if (config.mode === "twelvedata" && sourceFor(symbol) !== "twelvedata") return; const plan = chaos.get(symbol); if (plan) chaos.delete(symbol); const tick = { type: "tick", symbol, source: sourceFor(symbol), ...sourceTick, seq: nextSequence(symbol) }; if (plan?.action === "disconnect") { for (const [client, subscription] of clients) if (subscription.symbol === symbol) client.close(); return; } if (plan?.action === "gap") tick.time += (plan.n ?? 3) * 60_000; if (plan?.action === "out-of-order") tick.time -= (plan.n ?? 3) * 60_000; const count = plan?.action === "burst" ? Math.max(1, plan.n ?? 50) : plan?.action === "duplicate" ? 2 : 1; for (let index = 0; index < count; index += 1) broadcast(tick, symbol); }
 function switchSymbolToSimulator(symbol: string, reason: string): void { simulatorSymbols.set(symbol, reason); relay?.unsubscribe(symbol); broadcast({ type: "status", state: "stale", source: "sim", reason }, symbol); }
-const relay: TwelveDataRelay | null = config.mode === "twelvedata" ? getTwelveDataRelay(config, (symbol, tick) => broadcastTick(symbol, tick), (state, reason) => { for (const symbol of symbolWatchers.keys()) if (sourceFor(symbol) === "twelvedata") { const liveStatus = symbolLiveStatus.get(symbol); broadcast({ type: "status", state, source: "twelvedata", symbol, live: liveStatus?.live, reason: liveStatus?.live === false ? liveStatus.reason : reason }, symbol); } }, (status) => { symbolLiveStatus.set(status.symbol, status); broadcast({ type: "symbol-status", ...status }, status.symbol); }) : null;
+const relay: TwelveDataRelay | null = config.mode === "twelvedata" ? getTwelveDataRelay(config, (symbol, tick) => broadcastTick(symbol, tick), (state, reason) => { for (const symbol of symbolWatchers.keys()) if (sourceFor(symbol) === "twelvedata") { const liveStatus = symbolLiveStatus.get(symbol); broadcast({ type: "status", state, source: "twelvedata", symbol, live: liveStatus?.live, reason: liveStatus?.live === false ? liveStatus.reason : reason }, symbol); } }, (status) => { const adjusted = isForexMarketClosed(status.symbol) && status.live ? { ...status, live: false, reason: "market closed" } : status; symbolLiveStatus.set(adjusted.symbol, adjusted); broadcast({ type: "symbol-status", ...adjusted }, adjusted.symbol); }) : null;
 
 const historyService = new HistoryService(config, simulator, sourceFor, (symbol, reason) => switchSymbolToSimulator(symbol, reason));
 
@@ -71,7 +71,8 @@ sockets.on("connection", (client) => {
       if (!previous || previous !== message.symbol) addWatcher(message.symbol);
       clients.set(client, { symbol: message.symbol });
       if (relay && sourceFor(message.symbol) === "twelvedata" && (symbolWatchers.get(message.symbol) ?? 0) === 1) relay.subscribe(message.symbol);
-      client.send(JSON.stringify({ type: "status", state: "live", source: sourceFor(message.symbol), ...(sourceReason(message.symbol) ? { reason: sourceReason(message.symbol) } : {}) }));
+      const marketClosed = isForexMarketClosed(message.symbol);
+      client.send(JSON.stringify({ type: "status", state: marketClosed ? "stale" : "live", source: sourceFor(message.symbol), ...(marketClosed ? { reason: "market closed" } : sourceReason(message.symbol) ? { reason: sourceReason(message.symbol) } : {}) }));
       const liveStatus = symbolLiveStatus.get(message.symbol);
       if (liveStatus) client.send(JSON.stringify({ type: "symbol-status", ...liveStatus }));
     } catch { /* Ignore malformed client messages. */ }
@@ -90,4 +91,10 @@ function parseUtcDate(value: string | null): number | undefined {
   if (value === null) return undefined;
   const parsed = Date.parse(`${value.replace(" ", "T")}Z`);
   return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function isForexMarketClosed(symbol: string): boolean {
+  if (symbol !== "EUR/USD") return false;
+  const day = new Date().getUTCDay();
+  return day === 0 || day === 6;
 }

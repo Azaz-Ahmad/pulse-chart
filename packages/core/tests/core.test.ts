@@ -23,6 +23,17 @@ describe("BarStore and merge rules", () => {
     expect(fillGap(store, [bar(120_000)], "1m")).toBe(1);
     expect(store.prependHistory([bar(-60_000)]).oldestTime).toBe(60_000);
   });
+
+  it("does not count repeated history bars as live duplicates", () => {
+    const store = new BarStore();
+    store.setHistory([bar(0), bar(0)]);
+    expect(store.stats().duplicatesDropped).toBe(0);
+    expect(fillGap(store, [bar(0)], "1m")).toBe(0);
+    expect(store.stats().duplicatesDropped).toBe(0);
+    applyTick(store, { time: 0, price: 11, seq: 1 }, "1m");
+    applyTick(store, { time: 0, price: 11, seq: 1 }, "1m");
+    expect(store.stats().duplicatesDropped).toBe(1);
+  });
 });
 
 describe("ticks and aggregation", () => {

@@ -67,7 +67,6 @@ export class BarStore {
     const byTime = new Map<number, Bar>();
     for (const bar of bars) {
       if (!isValidBar(bar)) { this.counters.invalidDropped += 1; continue; }
-      if (byTime.has(bar.time)) this.counters.duplicatesDropped += 1;
       byTime.set(bar.time, { ...bar });
     }
     this.bars = [...byTime.values()].sort((a, b) => a.time - b.time).slice(-this.maxBars);

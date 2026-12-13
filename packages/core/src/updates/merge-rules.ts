@@ -52,4 +52,4 @@ export function gaps(bars: readonly Bar[], interval: Interval): StoreStatsLike["
 }
 
 type StoreStatsLike = { gaps: Array<{ from: number; to: number; count: number }> };
-export function fillGap(store: BarStore, backfill: readonly Bar[], interval: Interval): number { let added = 0; for (const bar of backfill) { const result = upsertBar(store, bar, store.generation, interval); if (result.kind === "appended" || result.kind === "inserted") added += 1; } return added; }
+export function fillGap(store: BarStore, backfill: readonly Bar[], interval: Interval): number { let added = 0; const existing = new Map(store.read().map((bar) => [bar.time, JSON.stringify(bar)])); for (const bar of backfill) { if (existing.get(bar.time) === JSON.stringify(bar)) continue; const result = upsertBar(store, bar, store.generation, interval); if (result.kind === "appended" || result.kind === "inserted") added += 1; existing.set(bar.time, JSON.stringify(bar)); } return added; }

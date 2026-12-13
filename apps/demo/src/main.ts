@@ -48,6 +48,7 @@ function connectFeed(): void {
     symbol,
     onTick: (event) => { const { symbol: _eventSymbol, ...tick } = event; chart.pushUpdate(tick); },
     onStatus: (status) => {
+      if (status.symbol && status.symbol !== symbol) return;
       currentStatus = status;
       if (status.symbol && status.live !== undefined) { symbolAvailability.set(status.symbol, { live: status.live, reason: status.reason }); updateSymbolButtons(); }
       chart.setFeedStatus(status);
