@@ -16,3 +16,15 @@ services:
         value: BTC/USD,ETH/USD,SOL/USD
       - key: NODE_ENV
         value: production
+      - key: PLANNER_PROVIDER
+        value: groq
+      - key: PLANNER_MODEL
+        value: openai/gpt-oss-120b
+      - key: PLANNER_FALLBACK_MODEL
+        value: qwen/qwen3.8-27b
+      - key: PLANNER_DAILY_CAP
+        value: "500"
+      - key: GROQ_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false

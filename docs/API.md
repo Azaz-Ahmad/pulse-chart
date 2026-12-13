@@ -36,6 +36,12 @@ type AskResult =
 
 `subscribe(event, callback)` supports `update`, `viewport`, `crosshair`, `stats`, `gap`, `needHistory`, and `rangeInsight`; it returns an unsubscribe function.
 
+## Optional planner endpoint
+
+`POST /ask/plan` is a server-side, optional OpenAI-compatible planner. The request is `{ question, symbol, interval, visibleRange: { from, to } }`. A successful response is `{ kind: "spec", spec, model }`, `{ kind: "clarify", question, options, model }`, or `{ kind: "unsupported", reason, model }`. The browser runs returned specs through `chart.query()` and formats all numbers locally.
+
+The endpoint returns `501` when disabled, `400` for an invalid request, `422` for an invalid provider plan, `429` for per-IP or daily limits, and `503` when both configured models fail. Questions are limited to 300 characters.
+
 `resourceCount()` reports registered DOM resources. `destroy()` is idempotent, removes canvases and resources, and makes later API calls throw `chart destroyed`.
 
 ## Data hygiene and update rules

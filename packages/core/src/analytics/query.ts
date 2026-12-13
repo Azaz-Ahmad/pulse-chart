@@ -6,11 +6,11 @@ import type { IndicatorConfig } from "../state/chart-state.js";
 export type QueryField = "close" | "open" | "high" | "low" | "body_pct" | "range" | "change_pct";
 export type QueryOperator = ">" | "<" | ">=" | "<=" | "crosses_above" | "crosses_below";
 export type QueryReference = number | "open" | "close" | { indicator: "sma" | "ema"; period: number };
-export type QuerySpec =
+export type QuerySpec = (
   | { kind: "filter"; conditions: Array<{ field: QueryField; op: QueryOperator; ref: QueryReference }>; candle?: "up" | "down" | "any" }
   | { kind: "extreme"; metric: "range" | "body" | "up_move" | "down_move" | "close" | "high" | "low"; order: "max" | "min"; limit: number }
   | { kind: "latest"; field: "close" }
-  | { kind: "sequence"; first: { type: "down_streak" | "up_streak"; min: number }; then: { type: "up_streak" | "down_streak"; min: number }; rankBy: "then_length" | "recovery_pct"; limit: number };
+  | { kind: "sequence"; first: { type: "down_streak" | "up_streak"; min: number }; then: { type: "up_streak" | "down_streak"; min: number }; rankBy: "then_length" | "recovery_pct"; limit: number }) & { assumption?: string };
 
 export interface QueryMatch { t: number; values: Record<string, number>; }
 export interface QueryResult { matches: QueryMatch[]; counts: { closed: number; matched: number }; runs: Array<{ from: number; to: number; length: number }>; longestRun: number; excludedForming: boolean; errors?: string[]; }

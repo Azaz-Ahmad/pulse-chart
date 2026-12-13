@@ -12,6 +12,7 @@
 - **Minute-granular timestamps:** Twelve Data timestamps are seconds and can repeat; the server buckets with normalized milliseconds and deduplicates identical events.
 - **Deterministic analytics:** query and insight rules run in core without keys or an LLM, so harnesses can reproduce results.
 - **Ask the Chart:** deterministic by design: same question → same answer, testable, portable. Clarification-only-when-no-default and closed-candles-only were adapted from my pre-event prototype (Dec 11–12); the code is new.
+- **Optional planner:** The LLM only translates questions into a validated QuerySpec; all numbers come from the deterministic engine, so it cannot invent prices. Provider-agnostic OpenAI-compatible client (swap Groq/OpenAI via env, no SDK dependency). Primary/fallback model with startup availability check. Planner design adapted from my pre-event prototype (Dec 11–12); code re-implemented during the event.
 
 ## Left out
 

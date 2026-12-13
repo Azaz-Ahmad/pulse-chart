@@ -7,6 +7,8 @@ core (series, updates, scales, viewport, analytics, gestures)
   -> chart (public API, DOM adapter, scheduler)
 
 feed + feed-server are optional network companions.
+
+The optional planner sits outside the library boundary: `chart.ask()` remains the first deterministic path; only unsupported text may go to `feed-server /ask/plan`, which returns a validated spec for the core query engine.
 ```
 
 History enters the store, live bars and ticks use the same merge rules, and higher timeframes are resampled from the base series. The chart owns the generation token. A dirty set coalesces data, viewport, and overlay work into requestAnimationFrame. The two-canvas adapter paints base layers separately from the overlay.

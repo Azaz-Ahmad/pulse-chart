@@ -8,6 +8,7 @@ import { readConfig } from "./config.js";
 import { ServerSimulator } from "./simulator.js";
 import { HistoryService } from "./history-service.js";
 import { getTwelveDataRelay, type TwelveDataRelay, type TwelveDataSymbolStatus } from "./twelvedata.js";
+import { Planner, PlannerDisabledError, PlannerProviderError, PlannerRateLimiter, PlannerValidationError } from "./planner.js";
 
 const config = readConfig();
 const simulator = new ServerSimulator();
@@ -18,6 +19,9 @@ const symbolLiveStatus = new Map<string, TwelveDataSymbolStatus>();
 const sequences = new Map<string, number>();
 const chaos = new Map<string, { action: string; n?: number; symbol?: string }>();
 const historyRates = new Map<string, { startedAt: number; count: number }>();
+const plannerRates = new PlannerRateLimiter();
+const planner = new Planner({ provider: process.env.PLANNER_PROVIDER === "openai" ? "openai" : "groq", ...(process.env.PLANNER_BASE_URL ? { baseUrl: process.env.PLANNER_BASE_URL } : {}), ...(process.env.PLANNER_MODEL ? { model: process.env.PLANNER_MODEL } : {}), ...(process.env.PLANNER_FALLBACK_MODEL ? { fallbackModel: process.env.PLANNER_FALLBACK_MODEL } : {}), ...(process.env.PLANNER_PROVIDER === "openai" ? process.env.OPENAI_API_KEY ? { apiKey: process.env.OPENAI_API_KEY } : {} : process.env.GROQ_API_KEY ? { apiKey: process.env.GROQ_API_KEY } : {}) });
+let plannerDaily = { date: "", count: 0 };
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const mimeTypes: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8", ".md": "text/plain; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon" };
 
@@ -37,7 +41,8 @@ const historyService = new HistoryService(config, simulator, sourceFor, (symbol,
 
 async function handleHttp(request: IncomingMessage, response: ServerResponse): Promise<void> {
   const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "localhost"}`);
-  if (request.method === "GET" && url.pathname === "/health") { json(response, { ok: true, source: config.mode }); return; }
+  if (request.method === "GET" && url.pathname === "/health") { json(response, { ok: true, source: config.mode, planner: planner.healthLabel() }); return; }
+  if (request.method === "POST" && url.pathname === "/ask/plan") { await handlePlannerRequest(request, response); return; }
   if (request.method === "GET" && url.pathname === "/history") {
     if (!allowHistory(request, response)) return;
     const symbol = url.searchParams.get("symbol") ?? config.symbols[0] ?? "BTC/USD";
@@ -94,6 +99,7 @@ sockets.on("connection", (client) => {
 setInterval(() => { for (const symbol of config.symbols) if (sourceFor(symbol) === "sim") broadcastTick(symbol, simulator.tick(symbol)); }, 1_000);
 setInterval(() => broadcast({ type: "heartbeat", t: Date.now() }), 5_000);
 void historyService.seed(config.symbols).finally(() => { if (relay) for (const symbol of config.symbols) relay.subscribe(symbol); server.listen(config.port, "0.0.0.0", () => { console.log(config.mode === "twelvedata" ? "feed source: twelvedata" : `feed source: sim (reason: ${config.sourceReason})`); console.log(`feed-server listening on ${config.port} (${config.mode})`); }); });
+void planner.initialize();
 const shutdown = (): void => { relay?.close(); server.close(() => process.exit(0)); };
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
@@ -120,6 +126,36 @@ function allowHistory(request: IncomingMessage, response: ServerResponse): boole
   entry.count += 1;
   return true;
 }
+
+async function handlePlannerRequest(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  const address = request.headers["x-forwarded-for"]?.toString().split(",")[0]?.trim() ?? request.socket.remoteAddress ?? "unknown";
+  const now = Date.now();
+  if (!plannerRates.allow(address, now)) { json(response, { reason: "planner rate limit exceeded" }, 429); return; }
+  const date = new Date(now).toISOString().slice(0, 10);
+  if (plannerDaily.date !== date) plannerDaily = { date, count: 0 };
+  const dailyCap = Math.max(1, Number(process.env.PLANNER_DAILY_CAP ?? 500));
+  if (plannerDaily.count >= dailyCap) { json(response, { reason: "daily planner limit reached, rule-based answers still work" }, 429); return; }
+  const body = await readBody(request);
+  let value: unknown;
+  try { value = JSON.parse(body); } catch { json(response, { reason: "invalid JSON" }, 400); return; }
+  if (!isRecord(value) || typeof value.question !== "string" || value.question.length > 300 || typeof value.symbol !== "string" || typeof value.interval !== "string" || !isRecord(value.visibleRange) || typeof value.visibleRange.from !== "number" || typeof value.visibleRange.to !== "number") { json(response, { reason: "question, symbol, interval and visibleRange are required; question must be at most 300 characters" }, 400); return; }
+  if (planner.healthLabel() === "disabled") { json(response, { reason: "planner disabled" }, 501); return; }
+  plannerDaily.count += 1;
+  const started = Date.now();
+  try {
+    const result = await planner.plan({ question: value.question, symbol: value.symbol, interval: value.interval as Interval, visibleRange: { from: value.visibleRange.from, to: value.visibleRange.to } });
+    console.log(`planner request question_length=${value.question.length} model=${result.plan.model} latency_ms=${result.latencyMs} validation=ok tokens=${result.tokens}`);
+    json(response, result.plan);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "planner error";
+    const status = error instanceof PlannerValidationError ? 422 : error instanceof PlannerDisabledError ? 501 : error instanceof PlannerProviderError ? 503 : 500;
+    console.log(`planner request question_length=${value.question.length} model=${planner.modelName()} latency_ms=${Date.now() - started} validation=${status === 422 ? "failed" : "provider-error"} tokens=0 reason=${reason}`);
+    json(response, { reason }, status);
+  }
+}
+
+function readBody(request: IncomingMessage): Promise<string> { return new Promise((resolveBody) => { let body = ""; request.on("data", (chunk) => { body += chunk; }); request.on("end", () => resolveBody(body)); }); }
+function isRecord(value: unknown): value is Record<string, any> { return typeof value === "object" && value !== null && !Array.isArray(value); }
 
 function staticPath(pathname: string): string | undefined {
   let decoded: string;

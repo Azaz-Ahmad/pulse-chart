@@ -51,8 +51,12 @@ function unsupported(input: string): ParsedUnsupported { return { kind: "unsuppo
 export function finishAsk(parsed: ParsedAsk, result?: QueryResult): AskResult {
   if (parsed.kind !== "answer") return parsed;
   const query = result ?? { matches: [], counts: { closed: 0, matched: 0 }, runs: [], longestRun: 0, excludedForming: true };
+  return finishQuery(parsed.spec, query, parsed.text, parsed.allHistory ? "all loaded history" : "the visible range", parsed.assumption);
+}
+
+/** Formats query evidence in core so server planners cannot invent chart values. */
+export function finishQuery(spec: QuerySpec, query: QueryResult, title = "Query result", scope = "the visible range", assumption?: string): AskResult {
   const facts: AskFact[] = [{ label: "Closed candles", value: query.counts.closed }, { label: "Matches", value: query.counts.matched }, { label: "Forming candle", value: "excluded" }];
-  if (parsed.assumption) facts.push({ label: "Assumption", value: parsed.assumption });
-  const scope = parsed.allHistory ? "all loaded history" : "the visible range";
-  return { kind: "answer", text: `${parsed.text}: ${query.counts.matched} match${query.counts.matched === 1 ? "" : "es"} in ${scope}. The forming candle was excluded.`, spec: parsed.spec, facts, evidence: query.matches.map((match) => match.t) };
+  if (assumption) facts.push({ label: "Assumption", value: assumption });
+  return { kind: "answer", text: `${title}: ${query.counts.matched} match${query.counts.matched === 1 ? "" : "es"} in ${scope}. The forming candle was excluded.`, spec, facts, evidence: query.matches.map((match) => match.t) };
 }

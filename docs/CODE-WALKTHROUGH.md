@@ -11,3 +11,5 @@
 ## Ask pipeline
 
 `chart.ask(text)` passes text to the pure core parser, which returns a validated `QuerySpec`, clarification options, or suggestions. An answer runs the spec through `query`, excludes the forming candle, and returns facts plus time evidence for the existing marker renderer.
+
+For unsupported wording, the demo optionally sends the question to the server planner: question → `chart.ask()` → `/ask/plan` → hand-written validation → `chart.query()` → deterministic answer. The planner translates intent only; it does not produce prices or answer text.

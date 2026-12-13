@@ -29,6 +29,10 @@ const cases: Array<[string, QuerySpec]> = [
 ];
 
 describe("Ask the Chart parser", () => {
+  it.each(["close above sma 10", "biggest candle"])("resolves the demo example %s deterministically", (text) => {
+    expect(parseAsk(text).kind).toBe("answer");
+  });
+
   it.each(cases)("maps %s to a validated spec", (text, spec) => {
     const result = parseAsk(text);
     expect(result).toMatchObject({ kind: "answer", spec });
