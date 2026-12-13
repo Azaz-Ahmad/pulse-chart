@@ -11,3 +11,5 @@ export * from "./state/chart-state.js";
 export * from "./render/render-model.js";
 export * from "./render/theme.js";
 export * from "./render/build-render-model.js";
+export * from "./interaction/gestures.js";
+export * from "./interaction/controller.js";

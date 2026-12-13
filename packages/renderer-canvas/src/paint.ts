@@ -16,7 +16,11 @@ export function paint(ctx: CanvasRenderingContext2D, model: RenderModel, dpr: nu
     ctx.restore();
   }
   if (enabled("axes")) model.layers.axes.forEach((primitive) => drawPrimitive(ctx, primitive));
-  if (enabled("overlay")) model.layers.overlay.forEach((primitive) => drawPrimitive(ctx, primitive));
+  if (enabled("overlay")) model.layers.overlay.forEach((primitive) => {
+    if ("x1" in primitive) {
+      ctx.save(); ctx.beginPath(); ctx.rect(model.plot.x, model.plot.y, model.plot.w, model.plot.h); ctx.clip(); drawLine(ctx, primitive); ctx.restore();
+    } else drawPrimitive(ctx, primitive);
+  });
   ctx.restore();
 }
 

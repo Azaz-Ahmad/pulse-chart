@@ -8,6 +8,7 @@ import { Viewport } from "../viewport/viewport.js";
 export interface ChartOptions { symbol: string; baseInterval: Interval; interval: Interval; precision: number; theme: "dark" | "light"; }
 export interface IndicatorConfig { type: "sma" | "ema"; period: number; color?: string; }
 export interface Annotation { t: number; kind: "marker" | "band"; label?: string; color?: string; }
+export interface CrosshairState { x: number; y: number; time?: number; bar?: Bar; indicators?: Record<string, number | null>; }
 export type DirtyFlags = Set<"data" | "viewport" | "overlay">;
 
 /** Owns chart data and presentation state so renderers remain stateless and portable. */
@@ -17,26 +18,34 @@ export class ChartState {
   public readonly viewport = new Viewport("1m", { barSpacing: 8, rightOffset: 0, width: 800 }, 800, 400);
   public indicators: IndicatorConfig[] = [];
   public annotations: Annotation[] = [];
-  public crosshair: { x: number; y: number } | null = null;
+  public crosshair: CrosshairState | null = null;
+  public lastUpdateTime = 0;
+  public disconnected = false;
+  public detachedAppended = 0;
+  private historyPending = false;
   public readonly dirty: DirtyFlags = new Set(["data", "viewport", "overlay"]);
   private cache = new Map<Interval, Bar[]>();
 
   public setSeries(options: { symbol: string; baseInterval: Interval; precision: number }): number {
     this.options = { ...this.options, ...options, interval: options.baseInterval };
-    this.cache.clear(); this.viewport.setInterval(options.baseInterval); this.store.setSeries([]); this.mark("data", "viewport"); return this.store.generation;
+    this.cache.clear(); this.historyPending = false; this.detachedAppended = 0; this.viewport.setInterval(options.baseInterval); this.store.setSeries([]); this.mark("data", "viewport"); return this.store.generation;
   }
-  public setHistory(bars: readonly Bar[]): void { this.store.setHistory(bars); this.cache.clear(); this.refreshRightEdge(); this.mark("data", "viewport"); }
-  public prependHistory(bars: readonly Bar[]): { added: number; oldestTime?: number } { const result = this.store.prependHistory(bars); this.viewport.shiftForPrepend(result.added); this.cache.clear(); this.mark("data", "viewport"); return result; }
+  public setHistory(bars: readonly Bar[]): void { this.store.setHistory(bars); this.cache.clear(); this.historyPending = false; this.refreshRightEdge(); this.mark("data", "viewport"); }
+  public prependHistory(bars: readonly Bar[]): { added: number; oldestTime?: number } { const result = this.store.prependHistory(bars); this.viewport.shiftForPrepend(result.added); this.cache.clear(); this.historyPending = false; this.mark("data", "viewport"); return result; }
   public applyUpdate(update: Bar | Tick, generation = this.store.generation): UpdateResult {
     const result = "price" in update ? applyTick(this.store, update, this.options.baseInterval, generation) : upsertBar(this.store, update, generation, this.options.baseInterval);
-    if (result.kind !== "duplicate" && result.kind !== "obsolete-rejected" && result.kind !== "stale-rejected") { this.cache.clear(); if (this.viewport.followLive) this.refreshRightEdge(); this.mark("data", "viewport"); }
+    if (result.kind !== "duplicate" && result.kind !== "obsolete-rejected" && result.kind !== "stale-rejected") { this.cache.clear(); if (this.viewport.followLive) this.refreshRightEdge(); else if (result.kind === "appended") this.detachedAppended += 1; this.mark("data", "viewport"); }
     return result;
   }
   public setTimeframe(interval: Interval): void { const center = this.viewport.time.xToTime(this.viewport.width / 2); const offset = this.viewport.time.state.rightOffset; this.options.interval = interval; this.viewport.setInterval(interval); this.viewport.setRightTime(center + ((this.viewport.width / 2) / this.viewport.time.state.barSpacing - offset) * intervalMs(interval)); this.mark("data", "viewport"); }
   public setIndicators(indicators: IndicatorConfig[]): void { this.indicators = indicators.map((indicator) => ({ ...indicator })); this.mark("overlay"); }
   public setAnnotations(annotations: Annotation[]): void { this.annotations = annotations.map((annotation) => ({ ...annotation })); this.mark("overlay"); }
   public setSize(width: number, height: number): void { this.viewport.resize(width, height); this.mark("viewport"); }
-  public setCrosshair(position: { x: number; y: number } | null): void { this.crosshair = position && { ...position }; this.mark("overlay"); }
+  public setCrosshair(position: CrosshairState | null): void { this.crosshair = position && { ...position }; this.mark("overlay"); }
+  public setLastUpdateTime(time: number, connected = true): void { this.lastUpdateTime = time; this.disconnected = !connected; this.mark("overlay"); }
+  public goLive(): void { this.viewport.goLive(); this.refreshRightEdge(); this.detachedAppended = 0; this.mark("viewport", "overlay"); }
+  public historyRequest(count = 200): { before: number; count: number } | null { const oldest = this.store.read()[0]; const range = this.viewport.time.visibleTimeRange(); if (!oldest || this.historyPending || range.from > oldest.time + 50 * intervalMs(this.options.interval)) return null; this.historyPending = true; return { before: oldest.time, count }; }
+  public clearHistoryRequest(): void { this.historyPending = false; }
   public visibleBars(): readonly Bar[] { const range = this.viewport.time.visibleTimeRange(); const bars = this.currentBars(); return bars.filter((bar) => bar.time >= range.from - intervalMs(this.options.interval) && bar.time <= range.to + intervalMs(this.options.interval)); }
   public currentBars(): readonly Bar[] { if (this.options.interval === this.options.baseInterval) return this.store.read(); const cached = this.cache.get(this.options.interval); if (cached) return cached; const value = resample(this.store.read(), this.options.baseInterval, this.options.interval); this.cache.set(this.options.interval, value); return value; }
   public takeDirty(): DirtyFlags { const value = new Set(this.dirty); this.dirty.clear(); return value; }
