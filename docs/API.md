@@ -19,6 +19,8 @@ chart.pushUpdate({ time: Date.now(), price: 48000 });
 
 `setTimeframe(interval)`, `setIndicators(indicators)`, `setAnnotations(annotations)`, `resize(width?, height?)`, `goLive()`, and `setFeedStatus(status)` control the view and feed state.
 
+`markDataHealth(marker)` adds a reconnect, backfill, or gap marker. `setConnectionStatus(connected)` updates the connection state used by the overlay.
+
 `getVisibleRange()` returns `{ from, to }`. `getSnapshot()` returns a frozen versioned snapshot containing visible bars only.
 
 `query(spec, { range, highlight?, label? })` runs a deterministic query. `clearQuery()` removes its evidence markers. `inspectRange({ from, to })` returns a range insight and emits it; `clearRange()` removes the range card. `focusTime(time)` moves the view to a matching result.

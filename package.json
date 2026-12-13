@@ -7,6 +7,7 @@
     "build:lib": "pnpm --filter @pulse/chart build:lib",
     "bench": "vitest run --config benchmarks/vitest.config.ts benchmarks/core.bench.ts",
     "dev": "node scripts/dev.mjs",
+    "examples": "pnpm build:lib && node scripts/serve-examples.mjs",
     "test": "vitest run",
     "typecheck": "tsc -b"
   },

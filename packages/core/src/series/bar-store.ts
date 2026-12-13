@@ -33,6 +33,25 @@ export class BarStore {
   public get version(): number { return this._version; }
   public get generation(): number { return this._generation; }
   public read(): readonly Bar[] { return this.bars.slice(); }
+  /** Returns only the requested range so renderers do not scan the whole series. */
+  public readRange(from: number, to: number): readonly Bar[] {
+    let start = 0;
+    let end = this.bars.length;
+    while (start < end) {
+      const middle = (start + end) >>> 1;
+      if (this.bars[middle]!.time < from) start = middle + 1;
+      else end = middle;
+    }
+    const first = start;
+    start = first;
+    end = this.bars.length;
+    while (start < end) {
+      const middle = (start + end) >>> 1;
+      if (this.bars[middle]!.time <= to) start = middle + 1;
+      else end = middle;
+    }
+    return this.bars.slice(first, start);
+  }
 
   /** Replaces the series so consumers can switch symbols without accepting old in-flight updates. */
   public setSeries(bars: readonly Bar[]): number {

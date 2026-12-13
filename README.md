@@ -1,5 +1,7 @@
 # Pulse Chart
 
+[![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
+
 A lean, portable, framework-agnostic charting library for live candlestick data, honest gaps, and deterministic chart evidence.
 
 ![Screenshot placeholder](docs/screenshot-placeholder.png)
@@ -51,6 +53,10 @@ chart.subscribe("update", console.log);
 - [Code walkthrough](docs/CODE-WALKTHROUGH.md)
 - [Benchmarks](docs/BENCHMARKS.md)
 
+## How to verify
+
+Follow the [verification guide](docs/VERIFICATION.md). Run `pnpm examples` to build the library and serve only the allow-listed examples, benchmark page, and chart distribution on `127.0.0.1:3000`.
+
 ## Commands
 
 ```sh
@@ -59,6 +65,7 @@ pnpm build
 pnpm build:lib
 pnpm test -- --run
 pnpm exec vitest run benchmarks/core.bench.ts
+pnpm examples
 ```
 
 ## License

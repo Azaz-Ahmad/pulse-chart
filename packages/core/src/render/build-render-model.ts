@@ -83,16 +83,18 @@ export function buildRenderModel(state: ChartState, now = state.lastUpdateTime):
     else annotations.push({ x, y: plot.y, w: state.viewport.time.state.barSpacing, h: plot.h, fill: annotation.color ?? theme.gap });
     if (annotation.label) annotations.push({ x: Math.min(plot.x + plot.w - 4, Math.max(plot.x + 4, x + 4)), y: plot.y + 14, text: annotation.label, color: annotation.color ?? theme.text, font: AXIS_FONT });
   }
+  const crosshairTimeX = state.crosshair ? Math.min(plot.x + plot.w - 50, Math.max(plot.x + 4, state.crosshair.x)) : null;
+  const crosshairTimeHalfWidth = state.crosshair ? estimateTextWidth(formatTimeLabel(state.crosshair.time ?? 0)) / 2 + 8 : 0;
   let lastLabelX = Number.NEGATIVE_INFINITY;
   for (const bar of bars) {
     const x = state.viewport.time.timeToX(bar.time);
-    if (x < plot.x || x > plot.x + plot.w || x - lastLabelX < 90 || (state.crosshair && Math.abs(x - state.crosshair.x) < 40)) continue;
+    if (x < plot.x || x > plot.x + plot.w || x - lastLabelX < 90 || (crosshairTimeX !== null && Math.abs(x - crosshairTimeX) < crosshairTimeHalfWidth + 12)) continue;
     const date = new Date(bar.time);
     const text = date.getHours() === 0 && date.getMinutes() === 0 ? `${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}` : formatTimeLabel(bar.time);
     axes.push({ x: Math.max(plot.x + 4, x), y: plot.y + plot.h + 18, text, color: theme.muted, font: AXIS_FONT, align: "left" });
     lastLabelX = x;
   }
-  if (lastLabelX === Number.NEGATIVE_INFINITY && bars[0] && (!state.crosshair || Math.abs(plot.x + 4 - state.crosshair.x) >= 40)) axes.push({ x: plot.x + 4, y: plot.y + plot.h + 18, text: formatTimeLabel(bars[0].time), color: theme.muted, font: AXIS_FONT, align: "left" });
+  if (lastLabelX === Number.NEGATIVE_INFINITY && bars[0] && (crosshairTimeX === null || Math.abs(plot.x + 4 - crosshairTimeX) >= crosshairTimeHalfWidth + 12)) axes.push({ x: plot.x + 4, y: plot.y + plot.h + 18, text: formatTimeLabel(bars[0].time), color: theme.muted, font: AXIS_FONT, align: "left" });
   if (last) axes.push({ x: width - 58, y: toY(last.close), text: formatPrice(last.close, state.options.precision), color: last.close >= last.open ? theme.up : theme.down, font: AXIS_FONT, align: "left", baseline: "middle" });
   const tagYs: number[] = [];
   for (const config of state.indicators) {

@@ -72,9 +72,20 @@ export class ChartState {
   public goLive(): void { this.viewport.goLive(); this.refreshRightEdge(); this.detachedAppended = 0; this.mark("viewport", "overlay"); }
   public historyRequest(count = 200): { before: number; count: number } | null { const oldest = this.store.read()[0]; const range = this.viewport.time.visibleTimeRange(); if (!oldest || this.historyPending || range.from > oldest.time + 50 * intervalMs(this.options.interval)) return null; this.historyPending = true; return { before: oldest.time, count }; }
   public clearHistoryRequest(): void { this.historyPending = false; }
-  public visibleBars(): readonly Bar[] { const range = this.viewport.time.visibleTimeRange(); const bars = this.currentBars(); return bars.filter((bar) => bar.time >= range.from - intervalMs(this.options.interval) && bar.time <= range.to + intervalMs(this.options.interval)); }
+  public visibleBars(): readonly Bar[] {
+    const range = this.viewport.time.visibleTimeRange();
+    const padding = intervalMs(this.options.interval);
+    if (this.options.interval === this.options.baseInterval) return this.store.readRange(range.from - padding, range.to + padding);
+    const bars = this.currentBars();
+    const from = lowerBound(bars, range.from - padding);
+    const to = upperBound(bars, range.to + padding);
+    return bars.slice(from, to);
+  }
   public currentBars(): readonly Bar[] { if (this.options.interval === this.options.baseInterval) return this.store.read(); const cached = this.cache.get(this.options.interval); if (cached) return cached; const value = resample(this.store.read(), this.options.baseInterval, this.options.interval); this.cache.set(this.options.interval, value); return value; }
   public takeDirty(): DirtyFlags { const value = new Set(this.dirty); this.dirty.clear(); return value; }
   public mark(...flags: Array<"data" | "viewport" | "overlay">): void { for (const flag of flags) this.dirty.add(flag); }
   private refreshRightEdge(): void { const last = this.store.read().at(-1); if (last) this.viewport.setRightTime(last.time); }
 }
+
+function lowerBound(bars: readonly Bar[], time: number): number { let low = 0; let high = bars.length; while (low < high) { const middle = (low + high) >>> 1; if (bars[middle]!.time < time) low = middle + 1; else high = middle; } return low; }
+function upperBound(bars: readonly Bar[], time: number): number { let low = 0; let high = bars.length; while (low < high) { const middle = (low + high) >>> 1; if (bars[middle]!.time <= time) low = middle + 1; else high = middle; } return low; }
